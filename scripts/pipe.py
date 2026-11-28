@@ -96,14 +96,17 @@ _HANGUL_GLYPHS = None
 
 
 def _init(run):
+    load_rounding_fonts(rdir(run), PRET_VF)
+
+
+def load_rounding_fonts(directory, source_path):
     global _FONTS, _SHARP_RASTER, _HANGUL_GLYPHS
     from render import SharpRaster
 
-    d = rdir(run)
-    _FONTS = {w: TTFont(f"{d}/pret-{w}.ttf") for w in WEIGHTS}
-    _SHARP_RASTER = SharpRaster(PRET_VF)
+    _FONTS = {w: TTFont(f"{directory}/pret-{w}.ttf") for w in WEIGHTS}
+    _SHARP_RASTER = SharpRaster(str(source_path))
 
-    with TTFont(PRET_VF) as source:
+    with TTFont(source_path) as source:
         cmap = source.getBestCmap()
         glyf = source["glyf"]
         hangul = {name for cp, name in cmap.items() if unicodedata.name(chr(cp), "").startswith("HANGUL ")}

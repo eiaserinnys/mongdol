@@ -15,12 +15,12 @@ def source(tmp_path_factory):
     assert Path(PRET_VF).is_file(), "Run scripts/fetch_source.py first"
     path = tmp_path_factory.mktemp("full-build") / "source.ttf"
     opts = subset.Options()
-    opts.layout_features = ["*"]
+    opts.layout_features = ["rlig", "kern"]
     opts.name_IDs = ["*"]
     opts.name_languages = ["*"]
     opts.glyph_names = True
     sub = subset.Subsetter(opts)
-    sub.populate(text="AVATAR To Ty LT Wa. 가나다몽돌 プなあ é 0123456789")
+    sub.populate(text="AVATAR To Ty LT Wa. ガポヂビボ eé´")
     with TTFont(PRET_VF) as font:
         sub.subset(font)
         font.save(path)
@@ -44,17 +44,15 @@ def shape(path, weight, rond, text, script):
 
 @pytest.fixture(scope="module")
 def build(source):
-    try:
-        from build_full import build_variable
-    except ImportError as error:
-        return error
+    from build_full import build_variable
     return build_variable(source, source.parent / "work")
 
 
 def test_transplants_weight_dependent_layout(source, build):
-    assert not isinstance(build, ImportError), build
-    kana = "プなあ"
-    assert shape(source, 400, None, kana, "Kana") != shape(source, 930, None, kana, "Kana")
+    kana = "ガポヂビボ"
+    assert [row[0] for row in shape(source, 400, None, kana, "Kana")] != [
+        row[0] for row in shape(source, 930, None, kana, "Kana")
+    ]
     for weight in (400, 930):
         for rond in (0, 100):
             for sample, script in [(kana, "Kana"), ("AVATAR To Ty LT Wa.", "Latn")]:
@@ -62,7 +60,6 @@ def test_transplants_weight_dependent_layout(source, build):
 
 
 def test_mongdol_names(source, build):
-    assert not isinstance(build, ImportError), build
     with TTFont(build.path) as font:
         names = font["name"]
         assert names.getName(16, 3, 1, 0x0412).toUnicode() == "몽돌"
@@ -95,7 +92,6 @@ def test_rounding_code_change_invalidates_saved_glyph(source):
 
 
 def test_composite_is_rounded_or_repair_is_recorded(source, build):
-    assert not isinstance(build, ImportError), build
     from pipe import glyph_points
     from fontTools.varLib.instancer import instantiateVariableFont
 
