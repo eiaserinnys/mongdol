@@ -30,22 +30,27 @@ def stroke_details(outlines, records):
 
     def contact(row, incoming):
         if not row.get("round_curve"):
-            return row["enter" if incoming else "exit"]
+            return None
         contour = outlines[row["ci"]]
         start, end = row["slot"]
-        index, step = (start, -1) if incoming else (end - 1, 1)
-        point = contour[index][:2]
-        for offset in range(1, len(contour)):
-            neighbour = contour[(index + step * offset) % len(contour)][:2]
-            if neighbour != point:
-                return point, unit(*((b - a) * step for a, b in zip(point, neighbour)))
-        return point, (0.0, 0.0)
+        corner = contour[start:end]
+        if not incoming:
+            corner = corner[::-1]
+        point = corner[0][:2]
+        for control in corner[1:]:
+            direction = unit(*((b - a) * (1 if incoming else -1) for a, b in zip(point, control)))
+            if any(direction):
+                return point, direction
+        return None
 
     joined = {(ci, row["next_k"]) for (ci, _), row in rows.items() if row["stroke_end"] and row["capped"]}
     for (ci, k), row in rows.items():
         if row["stroke_end"] and row["note"] != "hidden":
-            partner = rows[ci, row["next_k"]]
-            angles.append((ci, k, end_angle(contact(row, True), contact(partner, False))))
+            partner = rows.get((ci, row["next_k"]))
+            enter = contact(row, True)
+            exit = contact(partner, False) if partner else None
+            angle = end_angle(enter, exit) if enter and exit else 0
+            angles.append((ci, k, angle or None))
             if row["skewed"] and not row["capped"]:
                 unjoined.append((ci, k))
         if row.get("round_curve") and (ci, k) not in joined:

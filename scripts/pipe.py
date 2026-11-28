@@ -142,7 +142,8 @@ def _one(item):
         CFG, upem, preserve_turns, matches,
     )
     return dict(ch=ch, gn=gn, kind=kind, status="ok", out=out, records=rows,
-                stage=stage, failures=failures, seconds=time.process_time() - t0, **metadata)
+                hangul=not preserve_turns, stage=stage, failures=failures,
+                seconds=time.process_time() - t0, **metadata)
 
 
 def cmd_work(run, budget, procs):

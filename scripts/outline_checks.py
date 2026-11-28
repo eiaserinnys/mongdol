@@ -65,7 +65,7 @@ def interpolation_reports(directory, prefix):
                                             names=names, upem=fonts[0]["head"].unitsPerEm))
 
 
-def outline_failures(source, rounded, records, upem, preserve_turns, sharp_matches, overlap, comparisons):
+def outline_failures(source, rounded, records, upem, preserve_turns, sharp_matches, overlap, comparisons, witnesses):
     failures = {}
 
     def fail(reason, indices):
@@ -118,7 +118,10 @@ def outline_failures(source, rounded, records, upem, preserve_turns, sharp_match
                 fail("flipped contour", {i})
         if rond and (weight, rond) in MASTER_LOCATIONS:
             comparison = comparisons[weight]
-            outside, deviation = comparison.deviation(contours)
+            violations = []
+            outside, deviation = comparison.deviation(contours, violations=violations)
+            for violation in violations:
+                witnesses.append(dict(violation, weight=weight, roundness=rond))
             if outside > FILL_TOLERANCE:
                 fail_indices = {i for i, c in enumerate(contours) if outside_distance(source[weight], [c]) > 3}
                 fail("outside source", fail_indices or indices)

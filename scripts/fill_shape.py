@@ -202,7 +202,7 @@ class FillComparison:
                 return False
         return True
 
-    def deviation(self, rounded):
+    def deviation(self, rounded, *, violations=None):
         if self.source == rounded:
             return 0.0, 0.0
         actual = to_path(rounded)
@@ -218,6 +218,7 @@ class FillComparison:
             if not len(points):
                 return 0.0
             maximum = 0.0
+            location = None
             for start in range(0, len(points), 128):
                 samples = points[start:start + 128]
                 squared = distances(samples, edges)
@@ -234,8 +235,14 @@ class FillComparison:
                         if mask and self.in_corner(point):
                             continue
                     maximum = distance
+                    location = samples[index]
                     break
-            return math.sqrt(maximum)
+            distance = math.sqrt(maximum)
+            if violations is not None and distance > FILL_TOLERANCE:
+                point = tuple(map(float, location))
+                violations.append(dict(distance=distance, point=point, in_corner=self.in_corner(point),
+                                       change="removed" if mask else "added"))
+            return distance
 
         actual_edges = boundary_edges(actual)
         outside = measure(actual, self.path, self.edges, actual_edges, False)

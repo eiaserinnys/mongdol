@@ -37,12 +37,16 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
 
     history = {}
     comparisons = {w: FillComparison(source[w], w) for w in WEIGHTS}
+    metadata = {"fill_witnesses": {}}
 
     def check(stage, operation, count):
         try:
             outlines, records = operation()
+            witnesses = []
             failures = outline_failures(source, outlines, records, upem, preserve_turns, sharp_matches,
-                                        stage != "merged", comparisons)
+                                        stage != "merged", comparisons, witnesses)
+            if witnesses:
+                metadata["fill_witnesses"][stage] = witnesses
         except Exception as error:
             history[stage] = {repr(error): list(range(count))}
             return None, [], set(range(count))
@@ -54,8 +58,6 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
         visible = {w: comparisons[w].visible_corner for w in WEIGHTS} if preserve_turns and len(masters[400]) > 1 else {}
         out, records, _ = round_glyph(masters, dict(options, visible_corners=visible, shallow_caps=preserve_turns))
         return out, records
-
-    metadata = {}
 
     def merged():
         masters, metadata["merge_status"] = merge()
@@ -105,12 +107,23 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
     if not remaining:
         return reduced, reduced_rows, "reduced", history, metadata
 
+    corner_cfg = dict(overlap_cfg, corner_only=remaining,
+                      corner_regions={w: comparisons[w].in_corner for w in WEIGHTS})
+    corners, corner_rows, corner_failures = check("corners", lambda: round_overlaps(corner_cfg), count)
+    if not corner_failures:
+        return corners, corner_rows, "corners", history, metadata
+
+    corner_cfg["radius_factors"] = dict.fromkeys(corner_failures, 0.5)
+    corners, corner_rows, corner_failures = check("reduced corners", lambda: round_overlaps(corner_cfg), count)
+    if not corner_failures:
+        return corners, corner_rows, "reduced corners", history, metadata
+
     def partly_sharp():
-        out, rows = reduced or overlap, reduced_rows or overlap_rows
-        keep_sharp(out, rows, remaining)
+        out, rows = corners or reduced or overlap, corner_rows or reduced_rows or overlap_rows
+        keep_sharp(out, rows, corner_failures if corners is not None else remaining)
         return out, rows
 
-    if reduced is not None or overlap is not None:
+    if corners is not None or reduced is not None or overlap is not None:
         out, rows, failures = check("original", partly_sharp, count)
         if not failures:
             return out, rows, "original", history, metadata

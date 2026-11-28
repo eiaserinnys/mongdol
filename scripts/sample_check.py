@@ -2,6 +2,7 @@ import argparse
 import json
 import math
 import random
+import shutil
 import tempfile
 import unicodedata
 from pathlib import Path
@@ -93,14 +94,18 @@ def corner_metrics(results, names, w):
 
 
 def stroke_metrics(results, names, font):
-    angles, reversals, unjoined = [], [], []
+    angles, failures, reversals, unjoined = [], [], [], []
     for name in sorted(names):
         measured, curves, missing = stroke_details(pipe.glyph_points(font, name), results[name]["records"])
-        angles.extend((name, angle) for _, _, angle in measured)
+        for ci, k, angle in measured:
+            if angle is None:
+                failures.append((name, ci, k))
+            else:
+                angles.append((name, angle))
         reversals.extend((name, ci, k) for ci, k in curves)
         unjoined.extend((name, ci, k) for ci, k in missing)
     bad = [(name, round(angle, 2)) for name, angle in angles if not 75 <= angle <= 105]
-    return angles, bad, reversals, unjoined
+    return angles, bad, failures, reversals, unjoined
 
 
 def inspect_fonts(directory, names, chars, results):
@@ -214,13 +219,18 @@ def report(out, directory, cohorts, others, results):
     _, thin, _, thin_moved = corner_metrics(results, hangul, 45)
     _, regular, _, regular_moved = corner_metrics(results, hangul, 400)
     _, latin, _, latin_moved = corner_metrics(results, cohorts["latin"], 930)
-    stages = {stage: sum(result.get("stage") == stage for result in results.values())
-              for stage in ("merged", "overlap", "reduced", "original")}
-    kept = stages["overlap"] + stages["reduced"] + stages["original"]
+    def count_stages(glyphs):
+        return {stage: sum(result.get("stage") == stage for result in glyphs)
+                for stage in ("merged", "overlap", "reduced", "corners", "reduced corners", "original")}
+
+    stages = count_stages(results.values())
+    hangul_stages = count_stages([result for result in results.values() if result.get("hangul")])
+    shrunk = stages["reduced"] + stages["reduced corners"] + stages["original"]
+    kept = stages["overlap"] + stages["corners"] + shrunk
     partial_merges = sum(result.get("stage") == "merged" and result.get("merged_with_overlaps", False)
                          for result in results.values())
-    shrunk = stages["reduced"] + stages["original"]
     original_count = stages["original"]
+    original_hangul = hangul_stages["original"]
     unmeasured = sum("original measurement" in result.get("failures", {}) for result in results.values())
 
     def moved_text(count):
@@ -236,7 +246,7 @@ def report(out, directory, cohorts, others, results):
         {"remaining": remaining_reports, "source": excluded_reports}, ensure_ascii=False, indent=2
     ))
     with TTFont(directory / "master-930-100.ttf") as rounded:
-        angles, bad_angles, increases, unjoined = stroke_metrics(
+        angles, bad_angles, angle_failures, increases, unjoined = stroke_metrics(
             results, cohorts["latin"] | {gn for _, gn in others}, rounded
         )
     with TTFont(vf) as font:
@@ -261,13 +271,17 @@ def report(out, directory, cohorts, others, results):
         ("ROND 0 화소·글자 폭", "0개 (최대 127)", f"{pixels}개 (최대 {max_diff}) / 폭 차이 {len(widths)}개",
          "차이 >128인 화소 0개 / 폭 차이 0개", pixels == 0 and not widths),
         ("라틴·그 밖 접점과 곡률", "s 137–138° / e 49.57° / a 42.87°",
-         f"{min_angle:.2f}–{max_angle:.2f}° / 각도 초과 {len(bad_angles)}곳 / 미합침 {len(unjoined)}곳 / 곡률 반전 {len(increases)}곳",
-         "모두 75–105° / 미합침 0곳 / 곡률 반전 0곳", bool(angles) and not (bad_angles or increases or unjoined)),
+         f"{min_angle:.2f}–{max_angle:.2f}° / 각도 초과 {len(bad_angles)}곳 / 측정 실패 {len(angle_failures)}곳 / "
+         f"미합침 {len(unjoined)}곳 / 곡률 반전 {len(increases)}곳",
+         "모두 75–105° / 측정 실패·미합침·곡률 반전 0곳",
+         bool(angles) and not (bad_angles or angle_failures or increases or unjoined)),
         ("글자별 안전망", "—",
-         f"겹침 유지 {kept}자 / 반지름 축소 {shrunk}자 / 원본 모양 {original_count}자 "
-         f"(단계별 {stages['overlap']}·{stages['reduced']}·{original_count}) / "
+         f"겹침 유지 {kept}자 / 반지름 축소 {shrunk}자 / 원본 모양 {original_count}자(한글 {original_hangul}자) "
+         f"(겹침·축소·모서리만·모서리만 축소·원본 "
+         f"{stages['overlap']}·{stages['reduced']}·{stages['corners']}·{stages['reduced corners']}·{original_count}) / "
          f"첫 단계의 부분 합치기 {partial_merges}자 / 측정 실패 {unmeasured}자",
-         "반지름 축소 ≤22자 / 원본 모양 ≤5자 / 측정 실패 0자", shrunk <= 22 and original_count <= 5 and not unmeasured),
+         "반지름 축소 ≤22자 / 원본 모양 ≤5자(한글 ≤2자) / 측정 실패 0자",
+         shrunk <= 22 and original_count <= 5 and original_hangul <= 2 and not unmeasured),
         ("모서리 구역 밖 모양", "—", f"{fill[0]:.3f}단위 / 실패 {len(fill_failures)}곳",
          "≤3단위", not fill_failures),
     ]
@@ -277,14 +291,26 @@ def report(out, directory, cohorts, others, results):
         print(line, flush=True)
         lines.append(line)
     (out / "summary.md").write_text("\n".join(lines) + "\n")
+    glyphs = {gn: {"char": rec["ch"], "hangul": rec.get("hangul", False),
+                   "stage": rec.get("stage", rec["status"]), "reasons": rec.get("failures", {}),
+                   "fill_witnesses": rec.get("fill_witnesses", {})}
+              for gn, rec in sorted(results.items())}
+    regular_corners = {
+        gn: [{key: row[key] for key in ("ci", "k", "v", "r", "rt", "kind", "note")}
+             for row in results[gn]["records"]
+             if row["w"] == 400 and row["convex"] and row["note"] != "hidden" and row["r"] < 0.8 * row["rt"]]
+        for gn in sorted(regular)
+    }
     (out / "details.json").write_text(json.dumps(dict(outside=outside, twists=twists, flips=flips,
                                                       widths=widths, render_mismatches=render_mismatches,
                                                       fill=fill, fill_failures=fill_failures,
                                                       excluded_twists=excluded_twists, excluded_reports=excluded_reports,
-                                                      latin_short=latin, stages=stages,
-                                                      fallback={gn: {"stage": rec["stage"], "reasons": rec["failures"]}
-                                                                for gn, rec in results.items() if rec.get("failures")},
-                                                      bad_angles=bad_angles, curve_reversals=increases, unjoined=unjoined),
+                                                      latin_short=latin, regular_short=regular, regular_corners=regular_corners,
+                                                      stages=stages, hangul_stages=hangul_stages,
+                                                      glyphs=glyphs,
+                                                      fallback={gn: info for gn, info in glyphs.items() if info["reasons"]},
+                                                      bad_angles=bad_angles, angle_failures=angle_failures,
+                                                      curve_reversals=increases, unjoined=unjoined),
                                                  indent=2, ensure_ascii=False))
     return all(row[-1] for row in rows)
 
@@ -304,6 +330,7 @@ def main():
         errors = [r for r in results.values() if r["status"] not in ("ok", "empty")]
         if errors:
             raise RuntimeError(f"{len(errors)} glyph builds failed: {errors[:8]}")
+        shutil.copyfile(directory / "Test-VF.ttf", args.out / "mongdol-sample.ttf")
         return 0 if report(args.out, directory, cohorts, others, results) else 1
 
 

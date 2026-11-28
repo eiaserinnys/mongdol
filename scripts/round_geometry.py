@@ -4,6 +4,28 @@ import statistics as st
 from geom import flatten_points, ray_exit, unit, winding
 
 MIN_THICK = True
+SQUIRCLE_SCALE = 0.761
+
+
+def corner_arc(enter, exit, vertex, extent, square):
+    start, d1 = enter
+    end, d2 = exit
+    cross = d1[0] * d2[1] - d1[1] * d2[0]
+    intersection = vertex
+    if abs(cross) > 1e-6:
+        reach = ((end[0] - start[0]) * d2[1] - (end[1] - start[1]) * d2[0]) / cross
+        candidate = tuple(a + b * reach for a, b in zip(start, d1))
+        if reach > 0 and math.dist(candidate, vertex) < 3 * max(extent, 1):
+            intersection = candidate
+    dot = max(-1, min(1, d1[0] * d2[0] + d1[1] * d2[1]))
+    theta = max(1e-3, min(math.radians(179), math.acos(dot)))
+    fraction = math.tan(theta / 4) / math.tan(theta / 2)
+    if square:
+        fraction = 1 - SQUIRCLE_SCALE * (1 - fraction)
+    first = math.dist(start, intersection) * fraction
+    second = math.dist(intersection, end) * fraction
+    return (start, tuple(x + d * first for x, d in zip(start, d1)),
+            tuple(x - d * second for x, d in zip(end, d2)), end)
 
 
 def explicit(c):
