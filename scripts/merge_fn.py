@@ -11,9 +11,10 @@ import pathops
 
 from common import WEIGHTS
 from compat import compat_merge
-from measure_helpers import curvature_changes, sarea, self_intersects
+from measure_helpers import curvature_changes, outside_distance, sarea, self_intersects
+from merge_topology import interpolated_outline, split_overlapping, twist_count
 from retraces import trim_retraces
-from union import build_recipe, deriv, ref_points, replay, segments, to_path
+from union import build_recipe, deriv, pathops_union, ref_points, replay, segments, to_path
 
 REL_TOL = 5e-4
 
@@ -66,7 +67,7 @@ def try_merge(group_orig, turn_limits=None):
             tried.append((max(errs.values()), ref, res, errs))
             if max(errs.values()) >= REL_TOL:
                 continue
-            if any(self_intersects(c) or reverses_at_join(c) for cs in res.values() for c in cs):
+            if not sound_union(res, group_orig) or any(reverses_at_join(c) for cs in res.values() for c in cs):
                 continue
             if turn_limits and any(curvature_changes(res[w]) > turn_limits[w] for w in WEIGHTS):
                 continue
@@ -84,14 +85,37 @@ def match_orientation(source, result):
     return result
 
 
-def merge_glyph(ch, gn, orig, preserve_turns=False):
+def sound_union(outlines, source):
+    if any(twist_count(dict(zip(WEIGHTS, contours))) for contours in zip(*(outlines[w] for w in WEIGHTS))):
+        return False
+
+    def mid(outline, lo, hi):
+        return [interpolated_outline(a, b, 0.5) for a, b in zip(outline[lo], outline[hi])]
+
+    for lo, hi in zip(WEIGHTS, WEIGHTS[1:]):
+        original = mid(source, lo, hi)
+        merged = mid(outlines, lo, hi)
+        if xor_rel(original, merged) == 0:
+            continue
+        original = ref_points(pathops_union(original))
+        merged = ref_points(pathops_union(merged))
+        if outside_distance(original, merged) > 3 or outside_distance(merged, original) > 3:
+            return False
+    return True
+
+
+def merge_glyph(ch, orig, preserve_turns=False):
     source = orig
     orig = {w: [trim_retraces(c) for c in orig[w]] for w in WEIGHTS}
     n = len(orig[400])
     pair_state = {}
     for i in range(n):
         for j in range(i + 1, n):
-            hits = [inter_area(orig[w][i], orig[w][j]) > 1.0 for w in WEIGHTS]
+            hits = [
+                inter_area(orig[w][i], orig[w][j]) > 1.0
+                or (preserve_turns and len(pathops_union([orig[w][i], orig[w][j]])) == 1)
+                for w in WEIGHTS
+            ]
             if any(hits):
                 pair_state[(i, j)] = "stable" if all(hits) else "unstable"
     # union-find over stable pairs
@@ -121,14 +145,15 @@ def merge_glyph(ch, gn, orig, preserve_turns=False):
                 kept.append(len(contours[400]) - 1)
             continue
         gorig = {w: [orig[w][i] for i in g] for w in WEIGHTS}
+        stable = not any(s == "unstable" and p[0] in g and p[1] in g for p, s in pair_state.items())
         turn_limits = {w: curvature_changes(gorig[w]) for w in WEIGHTS} if preserve_turns else None
-        res, ref, info = try_merge(gorig, turn_limits)
-        if res is None:
+        res, ref, info = try_merge(gorig, turn_limits) if stable else (None, None, [])
+        if res is None and stable:
             source_twists = any(self_intersects(c) for cs in gorig.values() for c in cs)
             cres, cerr = compat_merge(gorig, WEIGHTS, separate_conflicts=source_twists)
             if cres is not None:
                 cx = {w: xor_rel(cres[w], gorig[w]) for w in WEIGHTS}
-                if max(cx.values()) < REL_TOL and not any(self_intersects(c) for cs in cres.values() for c in cs):
+                if max(cx.values()) < REL_TOL and sound_union(cres, gorig):
                     res, ref, info = cres, "compat", cx
                     notes.append(("compat", g))
                 else:
@@ -138,9 +163,19 @@ def merge_glyph(ch, gn, orig, preserve_turns=False):
         if res is None:
             notes.append(("group_unmerged", g, [(round(t[0], 5), t[1]) for t in info]))
             for i in g:
-                for w in WEIGHTS:
-                    contours[w].append(orig[w][i])
-                kept.append(len(contours[400]) - 1)
+                original = {w: orig[w][i] for w in WEIGHTS}
+                parts = [original]
+                if twist_count(original):
+                    independent, _, _ = try_merge({w: [c] for w, c in original.items()})
+                    if independent:
+                        independent = match_orientation({w: [c] for w, c in original.items()}, independent)
+                        parts = [dict(zip(WEIGHTS, cs)) for cs in zip(*(independent[w] for w in WEIGHTS))]
+                    else:
+                        parts = split_overlapping(original) or parts
+                for part in parts:
+                    for w in WEIGHTS:
+                        contours[w].append(part[w])
+                    kept.append(len(contours[400]) - 1)
             continue
         if ref not in (400, "compat"):
             notes.append(("ref", ref))
@@ -156,11 +191,11 @@ def merge_glyph(ch, gn, orig, preserve_turns=False):
             if unstable_touch:
                 kept.append(len(contours[400]) - 1)
         notes.append(("xor", {w: f"{e:.1e}" for w, e in info.items()}))
-    if preserve_turns:
+    if preserve_turns and not kept:
         limits = {w: curvature_changes(source[w]) for w in WEIGHTS}
         if any(curvature_changes(contours[w]) > limits[w] for w in WEIGHTS):
             exact, _ = compat_merge(source, WEIGHTS)
-            if exact and all(xor_rel(source[w], exact[w]) < REL_TOL and
+            if exact and sound_union(exact, source) and all(xor_rel(source[w], exact[w]) < REL_TOL and
                              curvature_changes(exact[w]) <= limits[w] for w in WEIGHTS):
                 contours = match_orientation(source, exact)
                 kept = []

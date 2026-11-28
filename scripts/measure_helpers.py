@@ -63,7 +63,7 @@ def outside_distance(original, rounded):
     path = to_path(original)
     path.simplify(fix_winding=True)
     outside = []
-    for contour in rounded:
+    for contour in ref_points(pathops_union(rounded)):
         for seg in segments([contour])[0]:
             for i in range(17):
                 point = ev(seg, i / 16)

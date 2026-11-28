@@ -1,28 +1,25 @@
 """FreeType rendering helpers and sample sheets."""
-import sys
-
 import freetype
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-
-LABEL_FONT = None
-
 
 def label_font(size=28):
     from common import PRET_VF
     return ImageFont.truetype(PRET_VF, size)
 
 
-def render_text(path, text, px, wght, rond=None, pad=10):
+def instance_face(path, px, wght, rond=None):
     face = freetype.Face(path)
     face.set_char_size(int(px * 64))
-    try:
-        if rond is None:
-            face.set_var_design_coords((wght,))
-        else:
-            face.set_var_design_coords((wght, rond))
-    except Exception:
-        pass
+    face.set_var_design_coords((wght,) if rond is None else (wght, rond))
+    return face
+
+
+def render_text(path, text, px, wght, rond=None, pad=10):
+    return render_with_face(instance_face(path, px, wght, rond), text, px, pad)
+
+
+def render_with_face(face, text, px, pad=10):
     asc = int(px * 1.0)
     desc = int(px * 0.3)
     glyphs = []

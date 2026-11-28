@@ -1,6 +1,7 @@
 import pathops
 
 from measure_helpers import outside_distance, self_intersects
+from merge_topology import interpolated_outline
 from union import to_path
 
 
@@ -34,12 +35,12 @@ def preserve_supported_contours(source, rounded, records):
 
 
 def midpoint_contour(sharp, rounded, regular, source, fraction):
-    blended = [
-        [a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction, a[2]]
-        for a, b in zip(sharp, rounded)
-    ]
     reference = to_path(source)
-    added = pathops.op(to_path([blended]), reference, pathops.PathOp.DIFFERENCE)
-    if self_intersects(blended) or (abs(added.area) > 1 and outside_distance(source, [blended]) > 2.25):
-        return regular
-    return blended
+    for scale in (fraction, (1 + fraction) / 2, (3 + fraction) / 4):
+        blended = interpolated_outline(sharp, rounded, scale)
+        if self_intersects(blended):
+            continue
+        added = pathops.op(to_path([blended]), reference, pathops.PathOp.DIFFERENCE)
+        if abs(added.area) <= 1 or outside_distance(source, [blended]) <= 2.25:
+            return blended
+    return regular
