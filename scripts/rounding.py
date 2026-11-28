@@ -177,7 +177,6 @@ def round_glyph(masters, cfg):
                             d["e"] = max(d["e"], target)
             for (ci, _), target in want.items():
                 target["e"] *= radius_factors.get(ci, 1)
-
             def junction_geom(key, e, side):
                 """Arc end where the full circle meets the segment beyond a concave stop."""
                 if not cfg.get("junction"):
@@ -341,7 +340,7 @@ def round_glyph(masters, cfg):
                 ci, k = key
                 r = info[ci][k]
                 e = min(lim[key]["e_in"], lim[key]["e_out"])
-                note = ""
+                note, accepted = "", None
                 sq = d["kind"] == "corner" and cfg.get("square", True)
                 if cfg["mode"] == "v6" and e > 0:
                     v = r["v"]
@@ -366,7 +365,9 @@ def round_glyph(masters, cfg):
                     for fr in ((1.0, 0.9, 0.8) if w == HEAVY else (1.0,)) + (0.7, 0.5, 0.35, 0.25, 0.15):
                         arc = make_arc(key, e * fr, sq)
                         if not arc_inside(arc, original_path, polys):
-                            continue
+                            arc = make_arc(key, e * fr, False) if sq and w == HEAVY else None
+                            if arc is None or not arc_inside(arc, original_path, polys):
+                                continue
                         samples = cut_samples(r, arc["pts"])
                         states = []
                         for p in samples:
@@ -381,7 +382,7 @@ def round_glyph(masters, cfg):
                         else:
                             okv = removed == len(states)
                         if okv:
-                            ok_e = e * fr
+                            ok_e, accepted = e * fr, arc
                             note = "" if fr == 1.0 else f"shrunk{fr}"
                             break
                         if fr == 1.0 and all(bf == af for bf, af in states):
@@ -392,8 +393,7 @@ def round_glyph(masters, cfg):
                         ok_e = 0.0
                         note = "partly_covered"
                     e = ok_e
-                arc = make_arc(key, e, sq) if e > 0 else None
-                arcs[key] = (arc, e)
+                arcs[key] = (accepted or (make_arc(key, e, sq) if e > 0 else None), e)
                 notes[key] = note
 
             caps, cap_radii = {}, {}
