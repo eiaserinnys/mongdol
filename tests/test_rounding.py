@@ -3,17 +3,15 @@ import subprocess
 import sys
 from pathlib import Path
 
-import numpy as np
 import pytest
 from fontTools.ttLib import TTFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import pipe
 from common import PRET_VF, WEIGHTS
-from geom import flatten_points, ttf_to_points
-from measure_helpers import path_of, sarea
-from merge_fn import to_path, xor_rel
-from union import segments
+from measure_helpers import curvature_changes, end_angle, outside_distance, self_intersects
+from merge_fn import xor_rel
+from stroke_ends import is_stroke_end
 
 CHARS = 'se&Paeæg깃놋롰가A'
 
@@ -34,33 +32,31 @@ def sample():
     return d, items, results
 
 
-def outside_distance(original, rounded):
-    path = to_path(original)
-    path.simplify(fix_winding=True)
-    outlines = flatten_points([p for c in original for p in ttf_to_points([(x,y) for x,y,on in c], [on for x,y,on in c], [len(c)-1])], n_quad=32)
-    edges = [(a,b) for poly in outlines for a,b in zip(poly, poly[1:] + poly[:1])]
-    starts = np.array([a for a,b in edges], dtype=float)
-    vec = np.array([[b[0]-a[0],b[1]-a[1]] for a,b in edges], dtype=float)
-    lens = np.sum(vec * vec, axis=1)
-    worst = 0.0
-    for contour in rounded:
-        for p0, q, p1 in segments([contour])[0]:
-            for i in range(17):
-                t = i / 16
-                p = np.array(p0 if q is None and i == 0 else ((1-t)*p0[0]+t*p1[0], (1-t)*p0[1]+t*p1[1]) if q is None else ((1-t)**2*p0[0]+2*t*(1-t)*q[0]+t*t*p1[0], (1-t)**2*p0[1]+2*t*(1-t)*q[1]+t*t*p1[1]))
-                if not path.contains(tuple(p)):
-                    delta = p - starts
-                    u = np.clip(np.divide(np.sum(delta*vec, axis=1), lens, out=np.zeros_like(lens), where=lens>0), 0, 1)
-                    worst = max(worst, float(np.sqrt(np.min(np.sum((delta-u[:,None]*vec)**2, axis=1)))))
-    return worst
-
-
-def test_latin_ends_stay_inside_source(sample):
+def test_latin_stroke_ends(sample):
     _, items, results = sample
     failures = []
     for ch, gn, _ in items:
-        if ch not in 'se':
+        if ch not in 'sea':
             continue
+        result = results[ch]
+        rows = {(r['ci'], r['k']): r for r in result['records'] if r['w'] == 930}
+        angles = []
+        for key, first in rows.items():
+            second = rows.get((key[0], first['next_k']))
+            if not second or not is_stroke_end(first, second):
+                continue
+            if first["skewed"] and not first["capped"]:
+                failures.append((ch, "unjoined end", first["v"]))
+            angle = end_angle(first['enter'], second['exit'])
+            angles.append(angle)
+            if not 75 <= angle <= 105:
+                failures.append((ch, 'angle', round(angle, 2)))
+        assert angles, f'{ch}: no stroke ends measured'
+        source930 = pipe.glyph_points(pipe._FONTS[930], gn)
+        original_changes = curvature_changes(source930)
+        rounded_changes = curvature_changes(result['out'][(930, 100)])
+        if rounded_changes > original_changes:
+            failures.append((ch, 'curvature changes', original_changes, rounded_changes))
         for w in WEIGHTS:
             original = pipe.glyph_points(pipe._FONTS[w], gn)
             for rond in (0, 50, 100):
@@ -75,10 +71,7 @@ def test_self_intersections(sample):
     for ch in '&Pae':
         for loc, contours in sample[2][ch]['out'].items():
             for i, c in enumerate(contours):
-                area = sarea(c)
-                path = path_of(c)
-                path.simplify(fix_winding=False)
-                if abs(abs(path.area)-abs(area)) > 0.005*abs(area)+20:
+                if self_intersects(c):
                     failures.append((ch,loc,i))
     assert not failures, failures
 

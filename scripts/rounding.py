@@ -6,269 +6,31 @@ Output: {(w, rond): contours}, records (per corner per master) for metrics.
 import math
 import statistics as st
 
-from geom import flatten_points, ray_exit, ttf_to_points, unit, winding
+from geom import unit, winding
+from round_geometry import (
+    Contour,
+    analyse_master,
+    cut_samples,
+    emit_contour,
+    explicit,
+    others_winding,
+    param_at_chord,
+    qder,
+    qev,
+    seg_len,
+    thickness,
+)
+from stroke_ends import cap_contacts, is_stroke_end, split_cap
+from measure_helpers import end_angle
 
-# Allo measurements (opsz14 masters, ROND100), mapped to Pretendard weights
 ALLO_CORNER_RATIO = {45: 0.709, 400: 0.768, 930: 0.885}   # outer 90deg corner extent / t
 ALLO_END_RATIO = 0.5                                        # stroke end: semicircle
-ALLO_R50 = 0.70                                             # extent at ROND50 / ROND100
 SQUIRCLE_SCALE = 0.761
-MIN_THICK = True  # off-point distance from tangent-line crossing vs circle (Allo k=0.739 cubic)
 
 
-def explicit(c):
-    """Insert implied on-points."""
-    n = len(c)
-    out = []
-    for i in range(n):
-        p, q = c[i], c[(i + 1) % n]
-        out.append([p[0], p[1], p[2]])
-        if not p[2] and not q[2]:
-            out.append([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 1])
-    if not any(p[2] for p in out):
-        raise RuntimeError("no on points")
-    return out
-
-
-def qev(p0, q, p1, t):
-    mt = 1 - t
-    return (mt * mt * p0[0] + 2 * mt * t * q[0] + t * t * p1[0],
-            mt * mt * p0[1] + 2 * mt * t * q[1] + t * t * p1[1])
-
-
-def qder(p0, q, p1, t):
-    return (2 * (1 - t) * (q[0] - p0[0]) + 2 * t * (p1[0] - q[0]),
-            2 * (1 - t) * (q[1] - p0[1]) + 2 * t * (p1[1] - q[1]))
-
-
-def blossom(p0, q, p1, a, b):
-    return tuple((1 - a) * (1 - b) * p0[i] + ((1 - a) * b + a * (1 - b)) * q[i] + a * b * p1[i] for i in range(2))
-
-
-def param_at_chord(p0, q, p1, e, from_end):
-    """Parameter u such that chord from the end (u=1 if from_end else u=0) is e."""
-    end = p1 if from_end else p0
-    lo, hi = (0.0, 1.0)
-    # chord distance is monotone along a quad without inflection (always true)
-    for _ in range(50):
-        mid = (lo + hi) / 2
-        d = math.dist(qev(p0, q, p1, mid), end)
-        if from_end:
-            # u near 1 -> small d
-            if d > e:
-                lo = mid
-            else:
-                hi = mid
-        else:
-            if d > e:
-                hi = mid
-            else:
-                lo = mid
-    return (lo + hi) / 2
-
-
-class Contour:
-    """Explicit-on contour; segments between consecutive on points."""
-
-    def __init__(self, pts):
-        self.pts = pts
-        self.on_idx = [i for i, p in enumerate(pts) if p[2]]
-
-    def seg_after(self, k):
-        """segment from on point k (index into on_idx) to next on point."""
-        n = len(self.pts)
-        i = self.on_idx[k]
-        j = (i + 1) % n
-        if self.pts[j][2]:
-            return (self.pts[i][:2], None, self.pts[j][:2])
-        return (self.pts[i][:2], self.pts[j][:2], self.pts[(j + 1) % n][:2])
-
-    def seg_before(self, k):
-        return self.seg_after((k - 1) % len(self.on_idx))
-
-
-def seg_len(s):
-    p0, q, p1 = s
-    if q is None:
-        return math.dist(p0, p1)
-    L = 0
-    prev = p0
-    for i in range(1, 11):
-        p = qev(p0, q, p1, i / 10)
-        L += math.dist(prev, p)
-        prev = p
-    return L
-
-
-def tangent_in(s):
-    p0, q, p1 = s
-    return unit(p1[0] - (q or p0)[0], p1[1] - (q or p0)[1])
-
-
-def tangent_out(s):
-    p0, q, p1 = s
-    t = q or p1
-    return unit(t[0] - p0[0], t[1] - p0[1])
-
-
-def seg_point_normal(s, t):
-    p0, q, p1 = s
-    if q is None:
-        p = (p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t)
-        d = unit(p1[0] - p0[0], p1[1] - p0[1])
-    else:
-        p = qev(p0, q, p1, t)
-        d = unit(*qder(p0, q, p1, t))
-    return p, d
-
-
-def thickness(s, polys):
-    vals = []
-    for t in (0.3, 0.5, 0.7):
-        p, d = seg_point_normal(s, t)
-        best = None
-        for nx, ny in ((-d[1], d[0]), (d[1], -d[0])):
-            r = ray_exit(polys, p[0], p[1], nx, ny)
-            if r is not None:
-                best = r if best is None else min(best, r)
-        if best is not None:
-            vals.append(best)
-    return (min(vals) if MIN_THICK else st.median(vals)) if vals else None
-
-
-def contour_polys(c):
-    pts = [(p[0], p[1], ("line" if p[2] else None)) for p in c]
-    # convert TrueType on/off into UFO style point types
-    out = []
-    n = len(c)
-    for i, p in enumerate(c):
-        prev = c[(i - 1) % n]
-        if p[2]:
-            out.append((p[0], p[1], "line" if prev[2] else "qcurve"))
-        else:
-            out.append((p[0], p[1], None))
-    return flatten_points([out])
-
-
-def all_polys(contours):
-    polys = []
-    for c in contours:
-        polys += contour_polys(c)
-    return polys
-
-
-def analyse_master(contours, cfg, w):
-    """Per corner data for one master. contours already explicit."""
-    polys = all_polys(contours)
-    cpolys = [contour_polys(c) for c in contours]
-    info = []
-    for ci, c in enumerate(contours):
-        C = Contour(c)
-        m = len(C.on_idx)
-        rows = []
-        segs_c = [C.seg_after(k) for k in range(m)]
-        degen = [math.dist(sg[0], sg[2]) < 1e-6 and (sg[1] is None or math.dist(sg[0], sg[1]) < 1e-6) for sg in segs_c]
-        # runs of coincident vertices joined by zero-length segments
-        run_id = list(range(m))
-        if not all(degen):
-            start = next(k for k in range(m) if not degen[(k - 1) % m])
-            cur = start
-            for step in range(m):
-                k = (start + step) % m
-                if step > 0 and degen[(k - 1) % m]:
-                    run_id[k] = cur
-                else:
-                    cur = k
-                    run_id[k] = k
-        for k in range(m):
-            v = C.pts[C.on_idx[k]][:2]
-            if all(degen):
-                rows.append(None)
-                continue
-            kin = (k - 1) % m
-            while degen[kin]:
-                kin = (kin - 1) % m
-            kout = k
-            while degen[kout]:
-                kout = (kout + 1) % m
-            sin = segs_c[kin]
-            sout = segs_c[kout]
-            d1 = tangent_in(sin)
-            d2 = tangent_out(sout)
-            cosang = max(-1, min(1, d1[0] * d2[0] + d1[1] * d2[1]))
-            ang = math.degrees(math.acos(cosang))
-            bis = unit(-d1[0] + d2[0], -d1[1] + d2[1])
-            if bis == (0.0, 0.0):
-                bis = (-d1[1], d1[0])
-            pin = (v[0] + 2 * bis[0], v[1] + 2 * bis[1])
-            pout = (v[0] - 2 * bis[0], v[1] - 2 * bis[1])
-            convex = winding(polys, *pin) != 0 and winding(polys, *pout) == 0
-            # convex w.r.t. this contour's own fill (for kept overlaps)
-            own_convex = winding(cpolys[ci], *pin) != 0
-            rows.append(dict(k=k, v=v, ang=ang, d1=d1, d2=d2, convex=convex, own_convex=own_convex, run=run_id[k],
-                             sin=sin, sout=sout, len_in=seg_len(sin), len_out=seg_len(sout)))
-        for r in rows:
-            if r is None or r["ang"] < cfg["min_angle"]:
-                continue
-            r["t_in"] = thickness(r["sin"], polys)
-            r["t_out"] = thickness(r["sout"], polys)
-        info.append(rows)
-    return info, polys, cpolys
-
-
-def others_winding(cpolys, ci, x, y):
-    return sum(winding(p, x, y) for j, p in enumerate(cpolys) if j != ci)
-
-
-def build_arc(r, e_in, e_out, square):
-    """Return (A_in, K1, K2, A_out, u_in, u_out) for corner row r in one master."""
-    sin, sout = r["sin"], r["sout"]
-    v = r["v"]
-    if sin[1] is None:
-        d1 = r["d1"]
-        A_in = (v[0] - d1[0] * e_in, v[1] - d1[1] * e_in)
-        u_in = None
-    else:
-        u_in = param_at_chord(*sin, e_in, True)
-        A_in = qev(*sin, u_in)
-        d1 = unit(*qder(*sin, u_in))
-    if sout[1] is None:
-        d2 = r["d2"]
-        A_out = (v[0] + d2[0] * e_out, v[1] + d2[1] * e_out)
-        u_out = None
-    else:
-        u_out = param_at_chord(*sout, e_out, False)
-        A_out = qev(*sout, u_out)
-        d2 = unit(*qder(*sout, u_out))
-    # crossing of tangent lines
-    den = d1[0] * d2[1] - d1[1] * d2[0]
-    X = v
-    if abs(den) > 1e-6:
-        s = ((A_out[0] - A_in[0]) * d2[1] - (A_out[1] - A_in[1]) * d2[0]) / den
-        Xc = (A_in[0] + d1[0] * s, A_in[1] + d1[1] * s)
-        if s > 0 and math.dist(Xc, v) < 3 * max(e_in, e_out, 1):
-            X = Xc
-    theta = math.radians(max(1e-3, min(179.0, math.degrees(math.acos(max(-1, min(1, d1[0] * d2[0] + d1[1] * d2[1])))))))
-    f_c = math.tan(theta / 4) / math.tan(theta / 2)
-    f = 1 - SQUIRCLE_SCALE * (1 - f_c) if square else f_c
-    s1 = math.dist(A_in, X)
-    s2 = math.dist(X, A_out)
-    K1 = (A_in[0] + d1[0] * s1 * f, A_in[1] + d1[1] * s1 * f)
-    K2 = (A_out[0] - d2[0] * s2 * f, A_out[1] - d2[1] * s2 * f)
-    return A_in, K1, K2, A_out, u_in, u_out
-
-
-def cut_samples(r, arc):
-    """Points inside the region removed by the arc (between corner and arc)."""
-    v = r["v"]
-    A_in, K1, K2, A_out = arc[:4]
-    M = ((K1[0] + K2[0]) / 2, (K1[1] + K2[1]) / 2)
-    arcpts = [qev(A_in, K1, M, t) for t in (0.3, 0.6)] + [M] + [qev(M, K2, A_out, t) for t in (0.4, 0.7)]
-    pts = []
-    for a in arcpts:
-        for fr in (0.3, 0.6, 0.9):
-            pts.append((v[0] + (a[0] - v[0]) * fr, v[1] + (a[1] - v[1]) * fr))
-    return pts
+def contact(arc, row, side):
+    index, direction = (0, "d1") if side == "in" else (-1, "d2")
+    return (arc["pts"][index], arc[direction]) if arc else (row["v"], row[direction])
 
 
 def round_glyph(masters, cfg):
@@ -279,9 +41,7 @@ def round_glyph(masters, cfg):
     assert all(x == n_on[0] for x in n_on), "structure mismatch"
     A = {}
     for w in W:
-        A[w] = analyse_master(ex[w], cfg, w)
-    # global corner decision: corner in any master
-    # candidates per master; within a run of coincident vertices only one index is the corner
+        A[w] = analyse_master(ex[w], cfg)
     cand = {w: [[(r is not None and r["ang"] >= cfg["min_angle"] and r["ang"] < cfg.get("max_angle", 181) and (r["convex"] or r["own_convex"]))
                  for r in A[w][0][ci]] for ci in range(len(ex[w]))] for w in W}
     active = {w: [[False] * n_on[0][ci] for ci in range(len(ex[w]))] for w in W}
@@ -297,7 +57,6 @@ def round_glyph(masters, cfg):
                 best = max(ks, key=lambda k: (cnt[k], k))
                 active[w][ci][best] = True
         corner.append([any(active[w][ci][k] for w in W) for k in range(n_on[0][ci])])
-    # 1st-round method: global radius per weight from median stem
     if cfg["mode"] == "v6":
         med = {}
         for w in W:
@@ -313,9 +72,9 @@ def round_glyph(masters, cfg):
     records = []
     for w in W:
         info, polys, cpolys = A[w]
-        for rond in cfg["ronds"]:
+        capped_contours = set()
+        for rond in sorted(cfg["ronds"], key=lambda r: (r not in (0, 100), r)):
             scale = 0 if rond == 0 else (1.0 if rond == 100 else cfg["r50"] if rond == 50 else rond / 100)
-            # desired extents
             want = {}
             for ci, rows in enumerate(info):
                 for k, r in enumerate(rows):
@@ -341,11 +100,7 @@ def round_glyph(masters, cfg):
                                     kind = "end"
                         ratio = ALLO_END_RATIO if kind == "end" else ALLO_CORNER_RATIO[w]
                         rt = ratio * t if t else 0.0
-                        if kind == "end":
-                            # a semicircle needs e = L/2 of the end edge; allow up to it
-                            pass
                     want[(ci, k)] = dict(e=rt * tan_half * scale, kind=kind, t=t, rt=rt * scale, tan_half=tan_half)
-            # paths along the contour from each corner to the next stop vertex
             paths = {}
             for ci, rows in enumerate(info):
                 m = len(rows)
@@ -385,7 +140,6 @@ def round_glyph(masters, cfg):
                     out_stop = j
                     paths[(ci, k)] = dict(pin=pin, Lin=Lin, in_stop=in_stop, pout=pout, Lout=L, out_stop=out_stop,
                                           segs=segs, lens=lens)
-            # end-type correction using path lengths
             if cfg["mode"] != "v6":
                 for key, d in want.items():
                     if d["kind"] == "flat" or not d["t"]:
@@ -406,6 +160,17 @@ def round_glyph(masters, cfg):
                         tt = min([d["t"]] + ends_L)
                     d["rt"] = ratio * tt * scale
                     d["e"] = d["rt"] * d["tan_half"]
+                    row = info[ci][k]
+                    if row["convex"] and 120 < row["ang"] < 179:
+                        legs = (P["pin"], P["pout"])
+                        width = [
+                            thickness(P["segs"][j], polys)
+                            for leg in legs
+                            for j in [next((j for j in leg if P["lens"][j] > 2 * tt), leg[-1])]
+                        ]
+                        if all(width):
+                            target = ALLO_CORNER_RATIO[w] * min(width) * d["tan_half"] * scale
+                            d["e"] = max(d["e"], target)
             def junction_geom(key, e, side):
                 """Arc end where the full circle meets the segment beyond a concave stop."""
                 if not cfg.get("junction"):
@@ -586,9 +351,10 @@ def round_glyph(masters, cfg):
                 K1 = (A_in[0] + d1[0] * s1 * f, A_in[1] + d1[1] * s1 * f)
                 K2 = (A_out[0] - d2[0] * s2 * f, A_out[1] - d2[1] * s2 * f)
                 return dict(pts=(A_in, K1, K2, A_out), land_in=land_in, land_out=land_out,
-                            cv_in=cv_in, cs_in=cs_in, cv_out=cv_out, cs_out=cs_out)
+                            cv_in=cv_in, cs_in=cs_in, cv_out=cv_out, cs_out=cs_out, d1=d1, d2=d2)
 
             arcs = {}
+            notes = {}
             for key, d in want.items():
                 ci, k = key
                 r = info[ci][k]
@@ -634,72 +400,101 @@ def round_glyph(masters, cfg):
                             note = "" if fr == 1.0 else f"shrunk{fr}"
                             break
                         if fr == 1.0 and all(bf == af for bf, af in states):
-                            ok_e = e
+                            ok_e = 0.0
                             note = "hidden"
                             break
                     if ok_e is None:
                         ok_e = 0.0
                         note = "partly_covered"
                     e = ok_e
-                arcs[key] = (make_arc(key, e, sq) if e > 0 else None, e)
-                if rond == 100:
-                    th = d.get("tan_half", 1) or 1
-                    records.append(dict(w=w, ci=ci, k=k, kind=d["kind"], t=d["t"], ang=r["ang"],
-                                        convex=r["convex"], e=e, rt=d["rt"], tan_half=th, r=e / th,
-                                        Lin=paths[key]["Lin"], Lout=paths[key]["Lout"],
-                                        in_corner=(ci, paths[key]["in_stop"]) in want,
-                                        out_corner=(ci, paths[key]["out_stop"]) in want,
-                                        len_in=r["len_in"], len_out=r["len_out"], note=note, v=r["v"]))
-            # emit
-            res = []
-            for ci, c in enumerate(ex[w]):
-                C = Contour(c)
-                m = len(C.on_idx)
-                segs = [C.seg_after(k) for k in range(m)]
-                vpos = {k: segs[k][0] for k in range(m)}
-                rng = {k: [0.0, 1.0] for k in range(m)}
-                coll = {}
-                for k in range(m):
-                    a = arcs.get((ci, k))
-                    if not a or a[0] is None:
+                arc = make_arc(key, e, sq) if e > 0 else None
+                arcs[key] = (arc, e)
+                notes[key] = note
+
+            caps = {}
+            skewed = set()
+            if rond == 100:
+                for key, first in want.items():
+                    ci, k = key
+                    path = paths[key]
+                    partner = (ci, path["out_stop"])
+                    if partner == key or partner not in want or key in caps or partner in caps:
                         continue
-                    arc = a[0]
-                    A_in, _, _, A_out = arc["pts"]
-                    for v in arc["cv_in"]:
-                        vpos[v] = A_in
-                    for s in arc["cs_in"]:
-                        coll[s] = A_in
-                    if arc["land_in"] is not None:
-                        j, u = arc["land_in"]
-                        rng[j][1] = u
-                    for v in arc["cv_out"]:
-                        vpos[v] = A_out
-                    for s in arc["cs_out"]:
-                        coll[s] = A_out
-                    if arc["land_out"] is not None:
-                        j, u = arc["land_out"]
-                        rng[j][0] = u
-                pts = []
-                for k in range(m):
-                    v = segs[k][0]
-                    if corner[ci][k]:
-                        a = arcs.get((ci, k), (None, 0))
-                        if a[0] is None:
-                            v = vpos[k]
-                            pts += [[v[0], v[1], 1], [v[0], v[1], 0], [v[0], v[1], 0], [v[0], v[1], 1]]
-                        else:
-                            A_in, K1, K2, A_out = a[0]["pts"]
-                            pts += [[*A_in, 1], [*K1, 0], [*K2, 0], [*A_out, 1]]
-                    else:
-                        p = vpos[k]
-                        pts.append([p[0], p[1], 1])
-                    s = segs[k]
-                    if s[1] is not None:
-                        if k in coll:
-                            cpt = coll[k]
-                        else:
-                            cpt = blossom(*s, rng[k][0], rng[k][1])
-                        pts.append([cpt[0], cpt[1], 0])
-                res.append(pts)
-            out[(w, rond)] = res
+                    left, right = info[ci][k], info[ci][partner[1]]
+                    second = want[partner]
+                    candidate = dict(left, Lout=path["Lout"], t=first["t"])
+                    if not is_stroke_end(candidate, dict(right, t=second["t"])):
+                        continue
+                    prior, e_first = arcs[key]
+                    following, e_second = arcs[partner]
+                    angle = end_angle(contact(prior, left, "in"), contact(following, right, "out"))
+                    aligned = 75 <= angle <= 105
+                    if not aligned:
+                        skewed.add(key)
+                        if w != 930:
+                            continue
+                    if aligned and (e_first >= 0.8 * first["e"] and e_second >= 0.8 * second["e"]):
+                        continue
+                    before = arcs.get((ci, path["in_stop"]), (None, 0))[1]
+                    after = arcs.get((ci, paths[partner]["out_stop"]), (None, 0))[1]
+                    limits = (
+                        min(path["Lin"] * 0.5, path["Lin"] - before) if before else path["Lin"] * 0.98,
+                        min(paths[partner]["Lout"] * 0.5, paths[partner]["Lout"] - after)
+                        if after else paths[partner]["Lout"] * 0.98,
+                    )
+                    cap = cap_contacts(lambda e: walk(key, e, "in"), lambda e: walk(partner, e, "out"),
+                                       limits, min(first["t"], second["t"]), polys)
+                    if cap is None:
+                        continue
+                    pts, incoming, outgoing, (a, b) = cap
+                    first_extent = min(a, path["Lout"] / 2)
+                    second_extent = min(b, path["Lout"] / 2)
+                    if aligned and (first_extent < e_first or second_extent < e_second):
+                        continue
+                    _, d1, land_in, cv_in, cs_in = incoming
+                    _, d2, land_out, cv_out, cs_out = outgoing
+                    left_arc, right_arc = split_cap(pts)
+                    middle_tangent = unit(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
+                    end_segs = path["pout"]
+                    caps[key] = (dict(pts=left_arc, land_in=land_in, land_out=None, d1=d1, d2=middle_tangent,
+                                      cv_in=cv_in, cs_in=cs_in, cs_out=end_segs,
+                                      cv_out=[(j + 1) % len(info[ci]) for j in end_segs]), first_extent)
+                    caps[partner] = (dict(pts=right_arc, land_in=None, land_out=land_out, d1=middle_tangent, d2=d2,
+                                          cv_in=[], cs_in=[], cv_out=cv_out, cs_out=cs_out), second_extent)
+                    capped_contours.add(ci)
+                    notes[key] = notes[partner] = ""
+            if rond == 100:
+                arcs.update(caps)
+                for key, d in want.items():
+                    ci, k = key
+                    row = info[ci][k]
+                    path = paths[key]
+                    arc, extent = arcs[key]
+                    enter = contact(arc, row, "in")
+                    exit_point = contact(arc, row, "out")
+                    th = d.get("tan_half", 1) or 1
+                    records.append(dict(
+                        w=w, ci=ci, k=k, kind=d["kind"], t=d["t"], ang=row["ang"],
+                        convex=row["convex"], e=extent, rt=d["rt"], tan_half=th, r=extent / th,
+                        Lin=path["Lin"], Lout=path["Lout"], next_k=path["out_stop"],
+                        in_corner=(ci, path["in_stop"]) in want,
+                        out_corner=(ci, path["out_stop"]) in want,
+                        len_in=row["len_in"], len_out=row["len_out"], note=notes[key], v=row["v"],
+                        d1=row["d1"], d2=row["d2"], enter=enter, exit=exit_point,
+                        capped=key in caps, skewed=key in skewed,
+                    ))
+            by_contour = [{} for _ in corner]
+            for (ci, k), arc in arcs.items():
+                by_contour[ci][k] = arc
+            out[w, rond] = [
+                emit_contour(c, corners, contour_arcs)
+                for c, corners, contour_arcs in zip(ex[w], corner, by_contour)
+            ]
+            if rond == 50 and (w, 0) in out:
+                for ci in capped_contours:
+                    sharp, rounded = out[w, 0][ci], out[w, 100][ci]
+                    out[w, rond][ci] = [
+                        [a[0] + (b[0] - a[0]) * scale, a[1] + (b[1] - a[1]) * scale, a[2]]
+                        for a, b in zip(sharp, rounded)
+                    ]
     return out, records, corner

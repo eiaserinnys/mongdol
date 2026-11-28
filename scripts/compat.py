@@ -38,7 +38,7 @@ def label_master(contours):
                 pair = None
                 for a in range(len(near)):
                     for b in range(a + 1, len(near)):
-                        if near[a][1] != near[b][1]:
+                        if near[a][1:3] != near[b][1:3]:
                             pair = (near[a], near[b])
                             break
                     if pair:
@@ -83,10 +83,13 @@ def label_master(contours):
         for r, l in enumerate(labs):
             l[3] = r
     for lc in labelled:
+        occurrences = {}
         for i, it in enumerate(lc):
             if it[0] == "on":
-                lab = it[2]
-                lc[i] = ("on", it[1], tuple(lab))
+                lab = tuple(it[2])
+                occurrence = occurrences.get(lab, 0)
+                occurrences[lab] = occurrence + 1
+                lc[i] = ("on", it[1], lab if occurrence == 0 else (*lab, occurrence))
     return labelled, None
 
 

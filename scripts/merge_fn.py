@@ -6,31 +6,16 @@ group is merged by the fixed-topology union (union.py) with reference master
 the threshold.  Groups that cannot be merged keep their original overlapping
 contours (1st-round method for those contours).
 Writes PREP/merged2.json."""
-import json
 
 import pathops
 
-from common import PREP, WEIGHTS
+from common import WEIGHTS
 from compat import compat_merge
-from union import build_recipe, pathops_union, ref_points, replay, segments
+from measure_helpers import self_intersects
+from retraces import trim_retraces
+from union import build_recipe, deriv, ref_points, replay, segments, to_path
 
 REL_TOL = 5e-4
-
-
-
-def to_path(contours):
-    path = pathops.Path()
-    pen = path.getPen()
-    for c in contours:
-        segs = segments([c])[0]
-        pen.moveTo(segs[0][0])
-        for p0, q, p1 in segs:
-            if q is None:
-                pen.lineTo(p1)
-            else:
-                pen.qCurveTo(q, p1)
-        pen.closePath()
-    return path
 
 
 def area_of(contours):
@@ -54,6 +39,18 @@ def inter_area(a, b):
     return abs(pathops.op(pa, pb, pathops.PathOp.INTERSECTION).area)
 
 
+def reverses_at_join(contour):
+    edges = segments([contour])[0]
+    edges = [edge for edge in edges if edge[0] != edge[2] or edge[1] not in (None, edge[0])]
+    for before, after in zip(edges, edges[1:] + edges[:1]):
+        u, v = deriv(before, 1), deriv(after, 0)
+        dot = u[0] * v[0] + u[1] * v[1]
+        cross = u[0] * v[1] - u[1] * v[0]
+        if dot < 0 and abs(cross) < -dot * 0.001:
+            return True
+    return False
+
+
 def try_merge(group_orig):
     """group_orig: {w: [contours]} -> ({w: merged contours}, ref, errs) or None"""
     tried = []
@@ -67,7 +64,7 @@ def try_merge(group_orig):
                 res[w] = ref_points(ref_out) if w == ref else replay(recipe, ref_out, group_orig[w], rsegs)
                 errs[w] = xor_rel(res[w], group_orig[w])
             tried.append((max(errs.values()), ref, res, errs))
-            if max(errs.values()) < REL_TOL:
+            if max(errs.values()) < REL_TOL and not any(self_intersects(c) or reverses_at_join(c) for cs in res.values() for c in cs):
                 return res, ref, errs
         except Exception as e:  # noqa
             tried.append((9, ref, None, str(e)))
@@ -75,6 +72,8 @@ def try_merge(group_orig):
 
 
 def merge_glyph(ch, gn, orig):
+    source = orig
+    orig = {w: [trim_retraces(c) for c in orig[w]] for w in WEIGHTS}
     n = len(orig[400])
     pair_state = {}
     for i in range(n):
@@ -101,7 +100,7 @@ def merge_glyph(ch, gn, orig):
     kept = []  # indices (in output) of contours kept with overlaps
     notes = []
     for g in groups.values():
-        if len(g) == 1:
+        if len(g) == 1 and not any(self_intersects(orig[w][g[0]]) for w in WEIGHTS):
             for w in WEIGHTS:
                 contours[w].append(orig[w][g[0]])
             # single contour still overlapping something unstable?
@@ -114,7 +113,7 @@ def merge_glyph(ch, gn, orig):
             cres, cerr = compat_merge(gorig, WEIGHTS)
             if cres is not None:
                 cx = {w: xor_rel(cres[w], gorig[w]) for w in WEIGHTS}
-                if max(cx.values()) < REL_TOL:
+                if max(cx.values()) < REL_TOL and not any(self_intersects(c) for cs in cres.values() for c in cs):
                     res, ref, info = cres, "compat", cx
                     notes.append(("compat", g))
                 else:
@@ -148,12 +147,9 @@ def merge_glyph(ch, gn, orig):
                 kept.append(len(contours[400]) - 1)
         notes.append(("xor", {w: f"{e:.1e}" for w, e in info.items()}))
     # final check vs original fill
-    final_err = {w: xor_rel(contours[w], orig[w]) for w in WEIGHTS}
+    final_err = {w: xor_rel(contours[w], source[w]) for w in WEIGHTS}
     res_out = dict(ch=ch, contours=contours, kept=sorted(set(kept)),
                    unstable=[list(p) for p, s in pair_state.items() if s == "unstable"],
                    final_err=final_err, notes=notes)
     status = "full" if not kept else "partial"
     return res_out, status
-    summary.append((ch, status, len(contours[400]), {w: f"{e:.1e}" for w, e in final_err.items()}, notes))
-    print(ch, status, "contours", len(orig[400]), "->", len(contours[400]), "kept", sorted(set(kept)),
-          {w: f"{e:.1e}" for w, e in final_err.items()}, [x for x in notes if x[0] != "xor"])

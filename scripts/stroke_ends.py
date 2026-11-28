@@ -1,0 +1,81 @@
+import math
+
+from geom import unit, winding
+from union import ev
+
+
+def is_stroke_end(first, second):
+    return (
+        first["convex"] and second["convex"]
+        and first["t"] and second["t"]
+        and 1 < first["Lout"] <= 1.9 * min(first["t"], second["t"])
+        and 150 <= first["ang"] + second["ang"] <= 210
+        and sum(a * b for a, b in zip(first["d1"], second["d2"])) < -0.85
+    )
+
+
+def cap_contacts(walk_in, walk_out, limits, width, polys):
+    max_in, max_out = limits
+
+    def at(a, b):
+        incoming, outgoing = walk_in(a), walk_out(b)
+        p, u = incoming[:2]
+        q, v = outgoing[:2]
+        axis = unit(u[0] - v[0], u[1] - v[1])
+        chord = (q[0] - p[0], q[1] - p[1])
+        offset = sum(a * b for a, b in zip(axis, chord))
+        return offset, incoming, outgoing
+
+    for depth in (0.55, 0.72, 0.9, 1.1, 1.35, 1.65):
+        a, b = min(depth * width, max_in), min(depth * width, max_out)
+        diff, _, _ = at(a, b)
+        if diff > 0:
+            low, high = 0, a
+            if at(low, b)[0] > 0:
+                continue
+            for _ in range(12):
+                a = (low + high) / 2
+                if at(a, b)[0] > 0:
+                    high = a
+                else:
+                    low = a
+        else:
+            low, high = 0, b
+            if at(a, low)[0] < 0:
+                continue
+            for _ in range(12):
+                b = (low + high) / 2
+                if at(a, b)[0] < 0:
+                    high = b
+                else:
+                    low = b
+        _, incoming, outgoing = at(a, b)
+        p, u = incoming[:2]
+        q, v = outgoing[:2]
+        diameter = math.dist(p, q)
+        if min(a, b, diameter) <= 1:
+            continue
+        # Two quadratics with a shared implicit midpoint and tangent.
+        for factor in (0.5, 0.4, 0.3, 0.2):
+            handle = diameter * factor
+            c = (p[0] + u[0] * handle, p[1] + u[1] * handle)
+            d = (q[0] - v[0] * handle, q[1] - v[1] * handle)
+            mid = ((c[0] + d[0]) / 2, (c[1] + d[1]) / 2)
+            if all(winding(polys, *ev(seg, i / 12))
+                   for seg in ((p, c, mid), (mid, d, q)) for i in range(1, 12)):
+                return (p, c, d, q), incoming, outgoing, (a, b)
+    return None
+
+
+
+def split_cap(points):
+    p, c, d, q = points
+
+    def midpoint(a, b):
+        return tuple((x + y) / 2 for x, y in zip(a, b))
+
+    middle = midpoint(c, d)
+    return (
+        (p, midpoint(p, c), midpoint(c, middle), middle),
+        (middle, midpoint(middle, d), midpoint(d, q), q),
+    )

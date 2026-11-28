@@ -115,7 +115,7 @@ def intersect(sa, sb, ta, tb):
     return ta, tb, pa
 
 
-def pathops_union(contours):
+def to_path(contours):
     path = pathops.Path()
     pen = path.getPen()
     for c in contours:
@@ -127,6 +127,11 @@ def pathops_union(contours):
             else:
                 pen.qCurveTo(q, p1)
         pen.closePath()
+    return path
+
+
+def pathops_union(contours):
+    path = to_path(contours)
     path.simplify(fix_winding=True, keep_starting_points=False)
     rec = RecordingPen()
     path.draw(rec)
