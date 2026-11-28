@@ -22,10 +22,10 @@ def corner_arc(enter, exit, vertex, extent, square):
     fraction = math.tan(theta / 4) / math.tan(theta / 2)
     if square:
         fraction = 1 - SQUIRCLE_SCALE * (1 - fraction)
-    first = math.dist(start, intersection) * fraction
-    second = math.dist(intersection, end) * fraction
-    return (start, tuple(x + d * first for x, d in zip(start, d1)),
-            tuple(x - d * second for x, d in zip(end, d2)), end)
+    first = math.dist(start, intersection)
+    second = math.dist(intersection, end)
+    return (start, tuple(x + d * first * fraction for x, d in zip(start, d1)),
+            tuple(x - d * second * fraction for x, d in zip(end, d2)), end)
 
 
 def explicit(c):

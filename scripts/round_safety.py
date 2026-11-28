@@ -103,6 +103,17 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
         return overlap, overlap_rows, "overlap", history, metadata
 
     reduced_cfg = dict(overlap_cfg, radius_factors={index: 0.5 for index in invalid})
+    fill_failures = {"outside source", "shape outside corner regions"}
+    overlap_witnesses = metadata["fill_witnesses"].get("overlap", [])
+    if not preserve_turns and overlap_witnesses and set(history["overlap"]) <= fill_failures:
+        radius_weights = {hit["weight"] for hit in overlap_witnesses}
+        if radius_weights != set(WEIGHTS):
+            localized_cfg = dict(reduced_cfg, radius_weights=radius_weights)
+            local, local_rows, local_failures = check("reduced weights", lambda: round_overlaps(localized_cfg), count)
+            if not local_failures:
+                metadata["reduced_weights"] = sorted(radius_weights)
+                return local, local_rows, "reduced", history, metadata
+
     reduced, reduced_rows, remaining = check("reduced", lambda: round_overlaps(reduced_cfg), count)
     if not remaining:
         return reduced, reduced_rows, "reduced", history, metadata

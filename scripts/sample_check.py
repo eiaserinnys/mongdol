@@ -293,7 +293,8 @@ def report(out, directory, cohorts, others, results):
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     glyphs = {gn: {"char": rec["ch"], "hangul": rec.get("hangul", False),
                    "stage": rec.get("stage", rec["status"]), "reasons": rec.get("failures", {}),
-                   "fill_witnesses": rec.get("fill_witnesses", {})}
+                   "fill_witnesses": rec.get("fill_witnesses", {}),
+                   "reduced_weights": rec.get("reduced_weights", [])}
               for gn, rec in sorted(results.items())}
     regular_corners = {
         gn: [{key: row[key] for key in ("ci", "k", "v", "r", "rt", "kind", "note")}

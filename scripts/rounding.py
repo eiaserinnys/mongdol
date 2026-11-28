@@ -34,7 +34,6 @@ HEAVY = 930
 def round_glyph(masters, cfg):
     """masters: {w: contours (TrueType [x,y,on])}. Returns outputs, records."""
     W = sorted(masters)
-    radius_factors = cfg.get("radius_factors", {})
     corner_only = cfg.get("corner_only", ())
     corner_regions = cfg.get("corner_regions", {})
     overlap = cfg.get("keep_overlaps")
@@ -44,7 +43,6 @@ def round_glyph(masters, cfg):
     assert all(x == n_on[0] for x in n_on), "structure mismatch"
     A = {}
     for w in W:
-        regular_overlap = overlap and w == 400 and not cfg.get("shallow_caps")
         A[w] = analyse_master(ex[w], cfg)
     cand = {w: [[(r is not None and r["ang"] >= cfg["min_angle"] and r["ang"] < cfg.get("max_angle", 181) and (r["convex"] or r["own_convex"]))
                  for r in A[w][0][ci]] for ci in range(len(ex[w]))] for w in W}
@@ -81,6 +79,8 @@ def round_glyph(masters, cfg):
     records = []
     slots = corner_slots(ex[W[0]], corner)
     for w in W:
+        radius_factors = cfg.get("radius_factors", {}) if w in cfg.get("radius_weights", W) else {}
+        regular_overlap = overlap and w == 400 and not cfg.get("shallow_caps")
         info, polys, cpolys = A[w]
         original_path = to_path(ex[w])
         capped_contours = set()
