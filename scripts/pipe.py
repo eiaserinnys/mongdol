@@ -196,7 +196,7 @@ def cmd_build(run):
                 if t in f:
                     del f[t]
             for gn, rec in done.items():
-                if rec.get("status") == "ok" and not rec.get("source_outline"):
+                if rec.get("status") == "ok":
                     set_glyph(f, gn, rec["out"][w, rond], rec["stage"] != "merged")
             path = f"{d}/master-{w}-{rond}.ttf"
             f.save(path)

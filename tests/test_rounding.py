@@ -15,7 +15,7 @@ from measure_helpers import curvature_changes, end_angle, outside_distance, self
 from merge_fn import xor_rel
 from stroke_ends import is_stroke_end
 
-CHARS = 'se&Paeæg깃놋롰가A⅏プ깩x7췀췊'
+CHARS = 'se&Paeæg깃놋롰가A⅏プ깩x7췀췊な'
 
 
 @pytest.fixture(scope='session')
@@ -159,3 +159,56 @@ def test_overlap_zero_fill_at_intermediate_weight(built_sample):
 
     _, _, mismatches = compare_sharp_renders(built_sample / 'Test-VF.ttf', '⅏プ췀', weights=(650,))
     assert not mismatches, mismatches
+
+
+def test_x_preserves_stroke_sides(sample, built_sample):
+    import math
+
+    from fill_shape import FillComparison
+
+    result = sample[2]['x']
+    glyph = result['gn']
+    with TTFont(built_sample / 'master-930-100.ttf') as rounded:
+        source = pipe.glyph_points(pipe._FONTS[930], glyph)
+        _, deviation = FillComparison(source, 930).deviation(pipe.glyph_points(rounded, glyph))
+    assert deviation <= 3, deviation
+    ends = {(r['ci'], r['k']): r for r in result['records'] if r['w'] == 930}
+    overruns = []
+    for (ci, _), first in ends.items():
+        if first['stroke_end']:
+            second = ends[ci, first['next_k']]
+            window = 1.2 * min(first['t'], second['t'])
+            overruns.extend(round(depth - window, 2) for depth in (
+                math.dist(first['v'], first['enter'][0]), math.dist(second['v'], second['exit'][0]),
+            ) if depth > window)
+    assert not overruns, f'x: cap contacts past the stroke-end window by {overruns} units'
+
+
+def test_ampersand_preserves_smooth_loop(sample, built_sample):
+    from fill_shape import FillComparison
+
+    glyph = sample[2]['&']['gn']
+    with TTFont(built_sample / 'master-930-100.ttf') as rounded:
+        source = pipe.glyph_points(pipe._FONTS[930], glyph)
+        _, deviation = FillComparison(source, 930).deviation(pipe.glyph_points(rounded, glyph))
+    assert deviation <= 3, f'&: {deviation:.3f} units outside corner windows'
+
+
+def test_original_crossing_splits_across_masters(sample, built_sample):
+    from outline_checks import MASTER_LOCATIONS, MIDPOINTS
+    from sample_check import compare_sharp_renders
+
+    result = sample[2]['な']
+    glyph = result['gn']
+    twists = []
+    for weight, rond in MASTER_LOCATIONS:
+        with TTFont(built_sample / f'master-{weight}-{rond}.ttf') as font:
+            if any(self_intersects(c) for c in pipe.glyph_points(font, glyph)):
+                twists.append((weight, rond))
+    with TTFont(built_sample / 'Test-VF.ttf') as vf:
+        for weight, rond in MIDPOINTS:
+            with instantiateVariableFont(vf, {'wght': weight, 'ROND': rond}) as font:
+                if any(self_intersects(c) for c in pipe.glyph_points(font, glyph)):
+                    twists.append((weight, rond))
+    _, _, mismatches = compare_sharp_renders(built_sample / 'Test-VF.ttf', 'な', weights=(650,))
+    assert result['stage'] != 'original' and not twists and not mismatches, (result['stage'], twists, mismatches)

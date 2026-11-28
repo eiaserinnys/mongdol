@@ -222,6 +222,18 @@ def cut_samples(r, arc):
     return pts
 
 
+def corner_slots(contours, corners):
+    slots = {}
+    for ci, (contour, active) in enumerate(zip(contours, corners)):
+        outline = Contour(contour)
+        start = 0
+        for k, corner in enumerate(active):
+            if corner:
+                slots[ci, k] = start, start + 4
+            start += (4 if corner else 1) + (outline.seg_after(k)[1] is not None)
+    return slots
+
+
 def emit_contour(c, corners, arcs):
     C = Contour(c)
     m = len(C.on_idx)

@@ -1,8 +1,9 @@
 import pathops
 
 from common import RONDS, WEIGHTS
-from measure_helpers import curvature_changes, outside_distance, self_intersects
-from merge_topology import split_overlapping
+from fill_shape import FillComparison
+from measure_helpers import outside_distance, self_intersects
+from merge_topology import split_at_crossing, split_overlapping
 from outline_checks import outline_failures
 from retraces import trim_retraces
 from union import segments, to_path
@@ -27,7 +28,7 @@ def keep_sharp(rounded, records, indices):
                 contours[index] = rounded[weight, 0][index]
     for row in records:
         if row["ci"] in indices:
-            row.update(e=0.0, r=0.0, note="unsafe", capped=False,
+            row.update(e=0.0, r=0.0, note="unsafe", capped=False, round_curve=False,
                        enter=(row["v"], row["d1"]), exit=(row["v"], row["d2"]))
 
 
@@ -35,11 +36,13 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
     from rounding import round_glyph
 
     history = {}
+    comparisons = {w: FillComparison(source[w], w) for w in WEIGHTS}
 
     def check(stage, operation, count):
         try:
             outlines, records = operation()
-            failures = outline_failures(source, outlines, upem, preserve_turns, sharp_matches, stage != "merged")
+            failures = outline_failures(source, outlines, records, upem, preserve_turns, sharp_matches,
+                                        stage != "merged", comparisons)
         except Exception as error:
             history[stage] = {repr(error): list(range(count))}
             return None, [], set(range(count))
@@ -48,12 +51,8 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
         return outlines, records, set().union(*failures.values())
 
     def rounded(masters, options):
-        out, records, _ = round_glyph(masters, options)
-        if (preserve_turns and not options.get("radius_factors")
-                and curvature_changes(out[930, 100]) > curvature_changes(source[930])):
-            alternate, rows, _ = round_glyph(masters, dict(options, only_skew_caps=True))
-            if curvature_changes(alternate[930, 100]) < curvature_changes(out[930, 100]):
-                return alternate, rows
+        visible = {w: comparisons[w].visible_corner for w in WEIGHTS} if len(masters[400]) > 1 else {}
+        out, records, _ = round_glyph(masters, dict(options, visible_corners=visible))
         return out, records
 
     metadata = {}
@@ -82,13 +81,15 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
                     if control is not None:
                         normalized.append([*control, 0])
                 originals[w] = trim_retraces(normalized)
-            for part in split_overlapping(originals) or [originals]:
+            parts = split_overlapping(originals) or split_at_crossing(originals) or [originals]
+            for part in parts:
                 for w in WEIGHTS:
                     partitioned[w].append(part[w])
         return partitioned
 
     def round_overlaps(options):
-        return rounded(partitioned if partitioned is not None else overlap_masters(), options)
+        masters = partitioned if partitioned is not None else overlap_masters()
+        return rounded(masters, options)
 
     count = len(source[400])
     overlap, overlap_rows, invalid = check("overlap", lambda: round_overlaps(overlap_cfg), count)
@@ -123,7 +124,7 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
         except Exception as error:
             history["original measurement"] = {repr(error): list(range(len(source[400])))}
     for row in rows:
-        row.update(e=0.0, r=0.0, note="unsafe", capped=False,
+        row.update(e=0.0, r=0.0, note="unsafe", capped=False, round_curve=False,
                    enter=(row["v"], row["d1"]), exit=(row["v"], row["d2"]))
     metadata["source_outline"] = True
     return originals, rows, "original", history, metadata

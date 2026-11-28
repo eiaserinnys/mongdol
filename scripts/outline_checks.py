@@ -1,15 +1,17 @@
+from contextlib import ExitStack
 from itertools import accumulate
 
 import numpy as np
-import pathops
+from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import ttProgram
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates, flagOverlapSimple
 from fontTools.varLib import interpolatable
 from fontTools.varLib.models import VariationModel, normalizeLocation
 
 from common import AXIS_LIMITS, RONDS, WEIGHTS
-from measure_helpers import curvature_changes, outside_distance, sarea, self_intersects
-from union import pathops_union, ref_points, to_path
+from fill_shape import FILL_TOLERANCE
+from measure_helpers import outside_distance, sarea, self_intersects
+from stroke_checks import stroke_details
 
 MIDPOINTS = ((200, 100), (650, 100), (400, 50), (650, 50), (200, 50), (930, 75), (45, 25))
 MASTER_LOCATIONS = [(w, r) for w in WEIGHTS for r in RONDS]
@@ -46,13 +48,23 @@ class MasterOutline:
         self.glyph.draw(pen, None)
 
 
-def visible_outside_distance(source, contours):
-    if source == contours:
-        return 0
-    return outside_distance(source, ref_points(pathops_union(contours)))
+def report_key(name, problem):
+    return name, problem.get("contour", problem.get("path")), problem["type"]
 
 
-def outline_failures(source, rounded, upem, preserve_turns, sharp_matches, overlap):
+def interpolation_reports(directory, prefix):
+    with ExitStack() as stack:
+        fonts = [stack.enter_context(TTFont(directory / f"pret-{w}.ttf")) for w in WEIGHTS] if prefix == "pret" else [
+            stack.enter_context(TTFont(directory / f"master-{w}-{r}.ttf")) for w, r in MASTER_LOCATIONS
+        ]
+        names = [f"{prefix}-{w}" for w in WEIGHTS] if prefix == "pret" else [
+            f"{prefix}-{w}-{r}" for w, r in MASTER_LOCATIONS
+        ]
+        return list(interpolatable.test_gen([font.getGlyphSet() for font in fonts],
+                                            names=names, upem=fonts[0]["head"].unitsPerEm))
+
+
+def outline_failures(source, rounded, records, upem, preserve_turns, sharp_matches, overlap, comparisons):
     failures = {}
 
     def fail(reason, indices):
@@ -68,7 +80,15 @@ def outline_failures(source, rounded, upem, preserve_turns, sharp_matches, overl
     if not sharp_matches(sharp_masters):
         fail("sharp raster", indices)
     glyphset = [{"sample": MasterOutline(g)} for g in glyphs]
-    for _, problem in interpolatable.test_gen(glyphset, upem=upem):
+    problems = list(interpolatable.test_gen(glyphset, upem=upem))
+    original_problems = set()
+    if problems:
+        originals = [{"sample": MasterOutline(outline_glyph(source[w]))} for w in WEIGHTS]
+        original_problems = {report_key(name, problem)
+                             for name, problem in interpolatable.test_gen(originals, upem=upem)}
+    for name, problem in problems:
+        if report_key(name, problem) in original_problems:
+            continue
         index = problem.get("contour", problem.get("path"))
         fail("interpolatable: " + problem["type"], indices if index is None else {index})
 
@@ -96,21 +116,17 @@ def outline_failures(source, rounded, upem, preserve_turns, sharp_matches, overl
             if rond and abs(area := sarea(sharp[i])) > 50 and sarea(contour) * area < 0:
                 fail("flipped contour", {i})
         if rond and (weight, rond) in MASTER_LOCATIONS:
-            source_path, shape_path = to_path(source[weight]), to_path(contours)
-            source_path.simplify(fix_winding=True)
-            shape_path.simplify(fix_winding=True)
-            added = pathops.op(shape_path, source_path, pathops.PathOp.DIFFERENCE)
-            if abs(added.area) > 1 and visible_outside_distance(source[weight], contours) > 3:
+            comparison = comparisons[weight]
+            outside, deviation = comparison.deviation(contours)
+            if outside > FILL_TOLERANCE:
                 fail_indices = {i for i, c in enumerate(contours) if outside_distance(source[weight], [c]) > 3}
                 fail("outside source", fail_indices or indices)
+            if deviation > FILL_TOLERANCE:
+                changed = {i for i in indices if contours[i] != sharp[i]}
+                fail("shape outside corner regions", changed or indices)
 
     if preserve_turns:
-        sharp, trial = rounded[930, 0], rounded[930, 100]
-        changes = curvature_changes(trial)
-        if changes > curvature_changes(source[930]):
-            improved = {
-                i for i in indices
-                if curvature_changes(trial[:i] + [sharp[i]] + trial[i + 1:]) < changes
-            }
-            fail("extra curvature changes", improved or indices)
+        _, reversals, _ = stroke_details(outlines[930, 100], records)
+        if reversals:
+            fail("curve reversals", {ci for ci, _ in reversals})
     return failures

@@ -34,7 +34,12 @@ def stroke_end_measurement(rows):
     return starts, moved
 
 
-def cap_contacts(walk_in, walk_out, limits, width, polys, *, refine_contacts=False):
+def contact(arc, row, side):
+    index, direction = (0, "d1") if side == "in" else (-1, "d2")
+    return (arc["pts"][index], arc[direction]) if arc else (row["v"], row[direction])
+
+
+def cap_contacts(walk_in, walk_out, limits, width, polys, *, refine_contacts=False, shallow=False):
     max_in, max_out = limits
 
     def at(a, b):
@@ -50,7 +55,8 @@ def cap_contacts(walk_in, walk_out, limits, width, polys, *, refine_contacts=Fal
     depths = (0.55, 0.72, 0.9, 1.1, 1.35, 1.65, 2.0)
     offsets = (0, -0.19, 0.19, -0.24, 0.24) if refine_contacts else (0,)
     factors = (0.5, 0.45, 0.4, 0.3, 0.2) if refine_contacts else (0.5, 0.4, 0.3, 0.2)
-    for fraction, depth in product(offsets, depths):
+    trials = product(depths, offsets) if shallow else ((d, f) for f, d in product(offsets, depths))
+    for depth, fraction in trials:
         offset = fraction * width
         a, b = min(depth * width, max_in), min(depth * width, max_out)
         diff = at(a, b)[0] - offset
@@ -92,7 +98,7 @@ def cap_contacts(walk_in, walk_out, limits, width, polys, *, refine_contacts=Fal
             if all(winding(polys, *ev(seg, i / 12))
                    for seg in ((p, c, mid), (mid, d, q)) for i in range(1, 12)):
                 best = (p, c, d, q), incoming, outgoing, (a, b)
-                if handle >= width / 2:
+                if handle >= width * (0.4 if shallow else 0.5):
                     return best
                 best_handle = handle
                 break
@@ -106,8 +112,11 @@ def split_cap(points):
     def midpoint(a, b):
         return tuple((x + y) / 2 for x, y in zip(a, b))
 
-    middle = midpoint(c, d)
+    center = midpoint(c, d)
+    middle = tuple(round(x) for x in center)
+    approach = tuple(round(x) for x in midpoint(c, center))
+    departure = tuple(2 * x - y for x, y in zip(middle, approach))
     return (
-        (p, midpoint(p, c), midpoint(c, middle), middle),
-        (middle, midpoint(middle, d), midpoint(d, q), q),
+        (p, midpoint(p, c), approach, middle),
+        (middle, departure, midpoint(d, q), q),
     )
