@@ -1,8 +1,6 @@
 import math
-from itertools import product
 
 from geom import unit, winding
-from measure_helpers import end_angle
 from union import ev
 
 
@@ -14,25 +12,6 @@ def is_stroke_end(first, second):
         and 150 <= first["ang"] + second["ang"] <= 210
         and sum(a * b for a, b in zip(first["d1"], second["d2"])) < -0.85
     )
-
-
-def stroke_end_pairs(rows):
-    pairs = []
-    for key, first in rows.items():
-        partner = (key[0], first["next_k"])
-        second = rows.get(partner)
-        if partner == key or not second or not is_stroke_end(first, second):
-            continue
-        ratio = first["Lout"] / min(first["t"], second["t"])
-        angle = end_angle((first["v"], first["d1"]), (second["v"], second["d2"]))
-        pairs.append((ratio, key, partner, ratio > 1.3 or not 75 <= angle <= 105))
-    used = set()
-    ends = []
-    for ratio, key, partner, skewed in sorted(pairs):
-        if key not in used and partner not in used:
-            ends.append((key, partner, skewed))
-            used.update((key, partner))
-    return ends
 
 
 def cap_contacts(walk_in, walk_out, limits, width, polys):
@@ -48,41 +27,37 @@ def cap_contacts(walk_in, walk_out, limits, width, polys):
         return offset, incoming, outgoing
 
     best, best_handle = None, 0.0
-    depths = (0.55, 0.72, 0.9, 1.1, 1.35, 1.65, 2.0)
-    for fraction, depth in product((0, -0.19, 0.19, -0.24, 0.24), depths):
-        offset = fraction * width
+    for depth in (0.55, 0.72, 0.9, 1.1, 1.35, 1.65, 2.0):
         a, b = min(depth * width, max_in), min(depth * width, max_out)
-        diff = at(a, b)[0] - offset
+        diff, _, _ = at(a, b)
         if diff > 0:
             low, high = 0, a
-            if at(low, b)[0] > offset:
+            if at(low, b)[0] > 0:
                 continue
             for _ in range(12):
                 a = (low + high) / 2
-                if at(a, b)[0] > offset:
+                if at(a, b)[0] > 0:
                     high = a
                 else:
                     low = a
         else:
             low, high = 0, b
-            if at(a, low)[0] < offset:
+            if at(a, low)[0] < 0:
                 continue
             for _ in range(12):
                 b = (low + high) / 2
-                if at(a, b)[0] < offset:
+                if at(a, b)[0] < 0:
                     high = b
                 else:
                     low = b
         _, incoming, outgoing = at(a, b)
         p, u = incoming[:2]
         q, v = outgoing[:2]
-        if not 75 <= end_angle((p, u), (q, v)) <= 105:
-            continue
         diameter = math.dist(p, q)
         if min(a, b, diameter) <= 1:
             continue
         # Two quadratics with a shared implicit midpoint and tangent.
-        for factor in (0.5, 0.45, 0.4, 0.3, 0.2):
+        for factor in (0.5, 0.4, 0.3, 0.2):
             handle = diameter * factor
             if handle <= best_handle:
                 break

@@ -1,12 +1,10 @@
 import json
-import pickle
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 from fontTools.ttLib import TTFont
-from fontTools.varLib.instancer import instantiateVariableFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import pipe
@@ -15,7 +13,7 @@ from measure_helpers import curvature_changes, end_angle, outside_distance, self
 from merge_fn import xor_rel
 from stroke_ends import is_stroke_end
 
-CHARS = 'se&Paeæg깃놋롰가A⅏プ깩x7'
+CHARS = 'se&Paeæg깃놋롰가A'
 
 
 @pytest.fixture(scope='session')
@@ -88,17 +86,12 @@ def test_acute_corner(sample):
     assert not failures, failures
 
 
-@pytest.fixture(scope='session')
-def built_sample(sample):
+def test_ae_interpolatable(sample):
     d, items, results = sample
+    import pickle
     with (d / 'work.pkl').open('wb') as f:
         pickle.dump({gn: results[ch] for ch, gn, _ in items}, f)
     pipe.cmd_build('test-rounding')
-    return d
-
-
-def test_ae_interpolatable(built_sample):
-    d = built_sample
     command = [sys.executable, '-m', 'fontTools.varLib.interpolatable', '--glyphs', 'ae'] + [str(d/f'master-{w}-{r}.ttf') for w in WEIGHTS for r in (0,50,100)]
     p = subprocess.run(command, capture_output=True, text=True, timeout=60)
     assert p.returncode == 0 and not (p.stdout+p.stderr).strip(), p.stdout+p.stderr
@@ -111,36 +104,3 @@ def test_zero_matches_source(sample):
         for w in WEIGHTS:
             original = pipe.glyph_points(pipe._FONTS[w], gn)
             assert xor_rel(original, sample[2][ch]['out'][(w,0)]) < 0.0005
-
-
-def test_overlap_interpolation(sample, built_sample):
-    _, items, _ = sample
-    d = built_sample
-    names = [gn for ch, gn, _ in items if ch in '⅏プ']
-    failures = []
-    for rond in (0, 50, 100):
-        with instantiateVariableFont(TTFont(d / 'Test-VF.ttf'), {'wght': 650, 'ROND': rond}) as font:
-            failures.extend((gn, rond) for gn in names
-                            if any(self_intersects(c) for c in pipe.glyph_points(font, gn)))
-    command = [sys.executable, '-m', 'fontTools.varLib.interpolatable', '--glyphs', ' '.join(names)]
-    command += [str(d / f'master-{w}-{r}.ttf') for w in WEIGHTS for r in (0, 50, 100)]
-    result = subprocess.run(command, capture_output=True, text=True, timeout=60)
-    assert not failures and result.returncode == 0 and not (result.stdout + result.stderr).strip(), (
-        failures, result.stdout, result.stderr
-    )
-
-
-def test_heavy_corner_radius(sample):
-    failures = []
-    for ch in '깩x7':
-        rows = [row for row in sample[2][ch]['records'] if row['w'] == 930 and row['convex']
-                and row['rt'] > 0 and row['note'] != 'hidden']
-        if ch == '깩':
-            rows = [row for row in rows if abs(row['v'][0] - 548) < 2 and abs(row['v'][1] - 1278) < 2]
-        else:
-            assert any(row['moved_to_end'] for row in rows)
-            assert all(row['capped'] for row in rows if row['moved_to_end'])
-        assert rows, f'{ch}: no matching corner'
-        failures.extend((ch, row['v'], round(row['r'] / row['rt'], 3))
-                        for row in rows if row['r'] < 0.8 * row['rt'])
-    assert not failures, failures

@@ -30,6 +30,8 @@ def trim_retraces(contour):
             controls[j] = tuple(x + parameter * (y - x) for x, y in zip(fixed, q))
             starts[i if t0 == 1 else following] = dest
             break
+    if starts == [edge[0] for edge in edges]:
+        return contour
     points = []
     for a, control in zip(starts, controls):
         points.append([*a, 1])

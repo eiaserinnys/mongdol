@@ -13,7 +13,6 @@ import random
 import sys
 import time
 import traceback
-import unicodedata
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -92,41 +91,21 @@ def cmd_prep(run):
 
 
 _FONTS = None
-_HANGUL_GLYPHS = None
 
 
 def _init(run):
-    global _FONTS, _HANGUL_GLYPHS
+    global _FONTS
     d = rdir(run)
     _FONTS = {w: TTFont(f"{d}/pret-{w}.ttf") for w in WEIGHTS}
-    with TTFont(PRET_VF) as source:
-        cmap = source.getBestCmap()
-        glyf = source["glyf"]
-        hangul = {name for cp, name in cmap.items() if unicodedata.name(chr(cp), "").startswith("HANGUL ")}
-        other = set(cmap.values()) - hangul
-
-        def components(names):
-            found = set()
-            pending = list(names)
-            while pending:
-                name = pending.pop()
-                if name not in found:
-                    found.add(name)
-                    if glyf[name].isComposite():
-                        pending.extend(part.glyphName for part in glyf[name].components)
-            return found
-
-        _HANGUL_GLYPHS = hangul | (components(hangul) - components(other))
 
 
 def _one(item):
     from measure_helpers import curvature_changes
     from merge_fn import merge_glyph
     import rounding
-    from round_safety import preserve_curvature, preserve_supported_contours
+    from round_safety import preserve_supported_contours
     ch, gn, kind = item
     rec = dict(ch=ch, gn=gn, kind=kind)
-    preserve_turns = gn not in _HANGUL_GLYPHS
     try:
         orig = {w: glyph_points(_FONTS[w], gn) for w in WEIGHTS}
         rec["n_contours"] = len(orig[400])
@@ -135,20 +114,18 @@ def _one(item):
         if len(orig[400]) == 0:
             rec.update(status="empty", t_merge=0, t_round=0)
             return rec
-        m, status = merge_glyph(ch, orig, preserve_turns=preserve_turns)
+        m, status = merge_glyph(ch, gn, orig, preserve_turns=kind == "latin")
         t1 = time.process_time()
         rec.update(t_merge=t1 - t0, merge_status=status, kept=m["kept"], unstable=m["unstable"],
                    final_err=m["final_err"], notes=[n for n in m["notes"] if n[0] != "xor"])
         masters = {w: m["contours"][w] for w in WEIGHTS}
         try:
             out, records, _ = rounding.round_glyph(masters, CFG)
-            preserve_supported_contours(orig, out, records)
-            if preserve_turns and curvature_changes(out[930, 100]) > curvature_changes(orig[930]):
+            if kind == "latin" and curvature_changes(out[930, 100]) > curvature_changes(orig[930]):
                 alternate, alternate_records, _ = rounding.round_glyph(masters, dict(CFG, only_skew_caps=True))
-                preserve_supported_contours(orig, alternate, alternate_records)
                 if curvature_changes(alternate[930, 100]) < curvature_changes(out[930, 100]):
                     out, records = alternate, alternate_records
-                preserve_curvature(orig, out, records)
+            preserve_supported_contours(orig, out, records)
             rec.update(out=out, records=records, status="ok")
         except Exception as e:  # noqa
             rec.update(status="round_error", error=repr(e)[:300], tb=traceback.format_exc()[-800:])

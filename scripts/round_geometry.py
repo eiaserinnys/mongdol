@@ -205,17 +205,8 @@ def analyse_master(contours, cfg):
     return info, polys, cpolys
 
 
-def coincident_contours(info, want):
-    by_vertex = {}
-    for ci, k in want:
-        row = info[ci][k]
-        if row["convex"]:
-            by_vertex.setdefault(tuple(row["v"]), set()).add(ci)
-    return by_vertex
-
-
-def others_winding(cpolys, excluded, x, y):
-    return sum(winding(p, x, y) for j, p in enumerate(cpolys) if j not in excluded)
+def others_winding(cpolys, ci, x, y):
+    return sum(winding(p, x, y) for j, p in enumerate(cpolys) if j != ci)
 
 
 def cut_samples(r, arc):
