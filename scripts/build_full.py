@@ -18,6 +18,15 @@ from outline_checks import MASTER_LOCATIONS
 VARIABLE = "MongdolVariable.ttf"
 
 
+def distribution_names(instances):
+    return [VARIABLE, *(f"Mongdol-{style}.ttf" for style, _ in instances)]
+
+
+def distribution_files(out, instances):
+    return [out / Path(name).with_suffix(ext) for name in distribution_names(instances)
+            for ext in (".ttf", ".woff2")]
+
+
 @dataclass
 class VariableBuild:
     path: Path
@@ -90,13 +99,13 @@ def build_distribution(source_path, out):
     directory = source_workspace(source_path)
     with TTFont(source_path) as source:
         instances = source_instances(source)
-    names = [VARIABLE, *(f"Mongdol-{style}.ttf" for style, _ in instances)]
-    files = [out / Path(name).with_suffix(ext) for name in names for ext in (".ttf", ".woff2")]
+    files = distribution_files(out, instances)
     stamp = directory / "distribution.json"
     revision = code_hash([Path(__file__), Path(__file__).with_name("full_masters.py"),
                           Path(__file__).with_name("full_metadata.py"), Path(__file__).parents[1] / "OFL.txt"])
     revision += rounding_revision()
-    if stamp.exists() and all(path.is_file() for path in files):
+    cache_inputs = [directory / "glyphs.json", *(master_path(directory, *loc) for loc in MASTER_LOCATIONS)]
+    if stamp.exists() and all(path.is_file() for path in [*files, *cache_inputs]):
         saved = json.loads(stamp.read_text())
         if saved["revision"] == revision and saved["files"] == {f.name: code_hash([f]) for f in files}:
             print("Reusing verified build inputs and distribution files", flush=True)
@@ -110,7 +119,6 @@ def build_distribution(source_path, out):
 
 
 def export_distribution(build, out, instances):
-    names = [VARIABLE, *(f"Mongdol-{style}.ttf" for style, _ in instances)]
     (out / VARIABLE).write_bytes(build.path.read_bytes())
 
     start = time.monotonic()
@@ -125,7 +133,7 @@ def export_distribution(build, out, instances):
     elapsed(build.seconds, "고정 굵기", start)
 
     start = time.monotonic()
-    for name in names:
+    for name in distribution_names(instances):
         path = out / name
         with TTFont(path, recalcTimestamp=False) as font:
             font.flavor = "woff2"

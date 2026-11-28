@@ -5,9 +5,9 @@ from pathlib import Path
 
 from fontTools.ttLib import TTFont
 
-from build_full import VARIABLE, elapsed
+from build_full import VARIABLE, distribution_files, elapsed
 from common import PRET_VF
-from full_cache import source_workspace
+from full_cache import code_hash, source_workspace
 from full_contract import audit_names, inspect_files, inspect_statics, shaping_reports, source_instances
 from full_quality import cohorts, inspect_outlines, interpolation_reports, measure_shape, stage_counts
 from full_raster import sharp_raster, specimens
@@ -95,6 +95,9 @@ def check_distribution(dist, out, source_path):
     glyphs = index["glyphs"]
     with TTFont(source_path) as source:
         instances = source_instances(source)
+        expected = stamp["files"]
+        if expected != {path.name: code_hash([path]) for path in distribution_files(dist, instances)}:
+            raise ValueError("Distribution files differ from the cached build. Rebuild with scripts/build_full.py.")
         groups = cohorts(source)
         glyph_ids = sorted({source.getGlyphID(name) for group in ("한글", "라틴 기본") for name in groups[group]})
         fallback = "".join(chr(cp) for cp, name in sorted(source.getBestCmap().items())

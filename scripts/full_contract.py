@@ -5,7 +5,7 @@ import pathops
 import uharfbuzz as hb
 from fontTools.ttLib import TTFont
 
-from build_full import VARIABLE
+from build_full import VARIABLE, distribution_files
 from full_metadata import MONGDOL_COPYRIGHT, OFL_TEXT, OFL_URL, STYLE_IDS, source_instances
 from full_quality import has_overlap, static_instance
 from full_raster import compare_glyphs, open_face
@@ -57,16 +57,11 @@ def cmap_tables(font):
              t.uvsDict if t.format == 14 else t.cmap) for t in font["cmap"].tables]
 
 
-def font_files(dist, instances):
-    stems = [VARIABLE.removesuffix(".ttf"), *(f"Mongdol-{style}" for style, _ in instances)]
-    return [dist / f"{stem}.{ext}" for stem in stems for ext in ("ttf", "woff2")]
-
-
 def inspect_files(dist, source, instances):
     expected_order = source.getGlyphOrder()
     expected_map = cmap_tables(source)
     problems, ots_errors, sizes = [], [], {}
-    for path in font_files(dist, instances):
+    for path in distribution_files(dist, instances):
         sizes[path.name] = path.stat().st_size
         validation = ots.sanitize(str(path), os.devnull, capture_output=True)
         if validation.returncode:
@@ -113,7 +108,7 @@ def audit_names(dist, source, instances):
     copyright_names = {(n.platformID, n.platEncID, n.langID): n.toUnicode()
                        for n in source_names.names if n.nameID == 0}
     id_list = (1, 2, 4, 6, 16, 17)
-    for path in font_files(dist, instances):
+    for path in distribution_files(dist, instances):
         with TTFont(path) as font:
             names = font["name"]
             stat = font["STAT"].table
