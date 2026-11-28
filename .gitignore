@@ -1,0 +1,5 @@
+.venv/
+cache/
+build/
+__pycache__/
+.local/
