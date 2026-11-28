@@ -7,7 +7,8 @@ from fontTools.ttLib import TTFont
 
 from build_full import VARIABLE, distribution_files
 from full_metadata import MONGDOL_COPYRIGHT, OFL_TEXT, OFL_URL, STYLE_IDS, source_instances
-from full_quality import has_overlap, static_instance
+from full_overlaps import has_overlap
+from full_quality import static_instance
 from full_raster import compare_glyphs, open_face
 from pipe import glyph_points
 

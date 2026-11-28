@@ -7,12 +7,14 @@ from pathlib import Path
 from fontTools import varLib
 from fontTools.designspaceLib import AxisDescriptor, DesignSpaceDocument, SourceDescriptor
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.removeOverlaps import removeOverlaps
 from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont, setRibbiBits
 
 from common import PRET_VF
 from full_cache import code_hash, prepare_source, round_simple, rounding_revision, source_items, source_workspace
 from full_masters import master_path, repair_composites, write_glyph_index, write_masters
 from full_metadata import name_variable, set_style_names, source_instances, transplant_layout
+from full_overlaps import overlapping_glyphs
 from outline_checks import MASTER_LOCATIONS
 
 VARIABLE = "MongdolVariable.ttf"
@@ -102,7 +104,8 @@ def build_distribution(source_path, out):
     files = distribution_files(out, instances)
     stamp = directory / "distribution.json"
     revision = code_hash([Path(__file__), Path(__file__).with_name("full_masters.py"),
-                          Path(__file__).with_name("full_metadata.py"), Path(__file__).parents[1] / "OFL.txt"])
+                          Path(__file__).with_name("full_metadata.py"), Path(__file__).with_name("full_overlaps.py"),
+                          Path(__file__).parents[1] / "OFL.txt"])
     revision += rounding_revision()
     cache_inputs = [directory / "glyphs.json", *(master_path(directory, *loc) for loc in MASTER_LOCATIONS)]
     if stamp.exists() and all(path.is_file() for path in [*files, *cache_inputs]):
@@ -123,13 +126,19 @@ def export_distribution(build, out, instances):
 
     start = time.monotonic()
     for style, weight in instances:
+        path = out / f"Mongdol-{style}.ttf"
         with TTFont(build.path, recalcTimestamp=False) as font:
             instantiateVariableFont(font, {"wght": weight, "ROND": 100}, inplace=True,
                                     overlap=OverlapMode.REMOVE)
             set_style_names(font, style)
             setRibbiBits(font)
-            font.save(out / f"Mongdol-{style}.ttf")
-        print(f"Mongdol-{style}.ttf", flush=True)
+            font.save(path)
+        with TTFont(path, recalcTimestamp=False) as font:
+            residual = overlapping_glyphs(font)
+            if residual:
+                removeOverlaps(font, glyphNames=residual)
+                font.save(path)
+        print(f"{path.name}: {len(residual)} glyphs cleaned after integer encoding", flush=True)
     elapsed(build.seconds, "고정 굵기", start)
 
     start = time.monotonic()

@@ -1,7 +1,6 @@
 import random
 from collections import Counter
 from contextlib import ExitStack
-from itertools import combinations
 from multiprocessing import get_context
 
 import pathops
@@ -19,7 +18,6 @@ from measure_helpers import sarea, self_intersects
 from outline_checks import MASTER_LOCATIONS, MIDPOINTS
 from pipe import glyph_points
 from sample_check import corner_metrics, stroke_metrics
-from union import to_path
 
 GEOMETRY_LOCS = tuple(dict.fromkeys([*MASTER_LOCATIONS, *MIDPOINTS]))
 STAGES = ("merged", "overlap", "reduced", "corners", "reduced corners", "original", "empty", "composite")
@@ -168,25 +166,3 @@ def measure_shape(dist, directory, groups, glyphs):
     return dict(short30=short30, short80=short80, thin=thin, regular=regular, ends=ends, moved=moved,
                 short_latin=short_latin, angles=angles, bad_angles=bad_angles, missing_angles=missing,
                 reversals=reversals, unjoined=unjoined, fill=fill_violations, max_deviation=max_deviation)
-
-
-def has_overlap(contours):
-    paths = []
-    for contour in contours:
-        path = to_path([contour])
-        area = -path.area if path.clockwise else path.area
-        if area:
-            paths.append((path, area, path.bounds))
-    parents = {}
-    for (i, (a, a_area, ab)), (j, (b, b_area, bb)) in combinations(enumerate(paths), 2):
-        if ab[2] <= bb[0] or bb[2] <= ab[0] or ab[3] <= bb[1] or bb[3] <= ab[1]:
-            continue
-        intersection = abs(pathops.op(a, b, pathops.PathOp.INTERSECTION).area)
-        if intersection < 1e-3:
-            continue
-        smaller, larger = (i, j) if abs(a_area) <= abs(b_area) else (j, i)
-        if abs(intersection - abs(paths[smaller][1])) > 1e-3 or abs(abs(a_area) - abs(b_area)) < 1e-3:
-            return True
-        if smaller not in parents or abs(paths[larger][1]) < abs(paths[parents[smaller]][1]):
-            parents[smaller] = larger
-    return any(paths[child][1] * paths[parent][1] > 0 for child, parent in parents.items())
