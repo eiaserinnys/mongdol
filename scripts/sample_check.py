@@ -77,9 +77,9 @@ def corner_metrics(results, names, w):
             if not row["convex"] or row["note"] == "hidden" or row["rt"] <= 0:
                 continue
             ratio = row["r"] / row["rt"]
-            if ratio < 0.3:
+            if ratio < 0.3 and not math.isclose(ratio, 0.3):
                 short30[name] = min(short30.get(name, 1), ratio)
-            if ratio < 0.8:
+            if ratio < 0.8 and not math.isclose(ratio, 0.8):
                 short80[name] = min(short80.get(name, 1), ratio)
             partner = rows.get((key[0], row["next_k"]))
             if row["kind"] != "end" or not partner or partner["kind"] != "end":

@@ -123,7 +123,7 @@ def _one(item):
     from measure_helpers import curvature_changes
     from merge_fn import merge_glyph
     import rounding
-    from round_safety import preserve_supported_contours
+    from round_safety import preserve_curvature, preserve_supported_contours
     ch, gn, kind = item
     rec = dict(ch=ch, gn=gn, kind=kind)
     preserve_turns = gn not in _HANGUL_GLYPHS
@@ -142,11 +142,13 @@ def _one(item):
         masters = {w: m["contours"][w] for w in WEIGHTS}
         try:
             out, records, _ = rounding.round_glyph(masters, CFG)
+            preserve_supported_contours(orig, out, records)
             if preserve_turns and curvature_changes(out[930, 100]) > curvature_changes(orig[930]):
                 alternate, alternate_records, _ = rounding.round_glyph(masters, dict(CFG, only_skew_caps=True))
+                preserve_supported_contours(orig, alternate, alternate_records)
                 if curvature_changes(alternate[930, 100]) < curvature_changes(out[930, 100]):
                     out, records = alternate, alternate_records
-            preserve_supported_contours(orig, out, records)
+                preserve_curvature(orig, out, records)
             rec.update(out=out, records=records, status="ok")
         except Exception as e:  # noqa
             rec.update(status="round_error", error=repr(e)[:300], tb=traceback.format_exc()[-800:])

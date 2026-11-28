@@ -85,8 +85,12 @@ def match_orientation(source, result):
     return result
 
 
+def compatible_contours(outlines):
+    return [dict(zip(WEIGHTS, cs)) for cs in zip(*(outlines[w] for w in WEIGHTS))]
+
+
 def sound_union(outlines, source):
-    if any(twist_count(dict(zip(WEIGHTS, contours))) for contours in zip(*(outlines[w] for w in WEIGHTS))):
+    if any(map(twist_count, compatible_contours(outlines))):
         return False
 
     def mid(outline, lo, hi):
@@ -102,6 +106,25 @@ def sound_union(outlines, source):
         if outside_distance(original, merged) > 3 or outside_distance(merged, original) > 3:
             return False
     return True
+
+
+def stable_subgroups(indices, originals, pair_state, preserve_turns):
+    remaining = set(indices)
+    for i in indices:
+        if i not in remaining:
+            continue
+        for j in indices:
+            if j not in remaining or pair_state.get((i, j)) != "stable":
+                continue
+            pair = {w: [originals[w][i], originals[w][j]] for w in WEIGHTS}
+            limits = {w: curvature_changes(pair[w]) for w in WEIGHTS} if preserve_turns else None
+            result, _, _ = try_merge(pair, limits)
+            if result:
+                yield (i, j), match_orientation(pair, result)
+                remaining.difference_update((i, j))
+                break
+    for i in sorted(remaining):
+        yield (i,), {w: [originals[w][i]] for w in WEIGHTS}
 
 
 def merge_glyph(ch, orig, preserve_turns=False):
@@ -162,16 +185,28 @@ def merge_glyph(ch, orig, preserve_turns=False):
                 notes.append(("compat_failed", g, cerr))
         if res is None:
             notes.append(("group_unmerged", g, [(round(t[0], 5), t[1]) for t in info]))
-            for i in g:
-                original = {w: orig[w][i] for w in WEIGHTS}
-                parts = [original]
-                if twist_count(original):
-                    independent, _, _ = try_merge({w: [c] for w, c in original.items()})
+            groups_to_keep = stable_subgroups(g, orig, pair_state, preserve_turns) if len(g) > 2 else (
+                ((i,), {w: [orig[w][i]] for w in WEIGHTS}) for i in g
+            )
+            for subgroup, partition in groups_to_keep:
+                parts = compatible_contours(partition)
+                if len(subgroup) > 1:
+                    notes.append(("subgroup", subgroup))
+                original = parts[0]
+                if len(subgroup) == 1 and twist_count(original):
+                    independent, _, _ = try_merge(partition)
                     if independent:
-                        independent = match_orientation({w: [c] for w, c in original.items()}, independent)
-                        parts = [dict(zip(WEIGHTS, cs)) for cs in zip(*(independent[w] for w in WEIGHTS))]
+                        parts = compatible_contours(match_orientation(partition, independent))
                     else:
-                        parts = split_overlapping(original) or parts
+                        split = split_overlapping(original)
+                        if split:
+                            parts = split
+                        else:
+                            exact, _ = compat_merge(partition, WEIGHTS, separate_conflicts=True)
+                            if exact and not any(map(twist_count, compatible_contours(exact))) and all(
+                                xor_rel(partition[w], exact[w]) < REL_TOL for w in WEIGHTS
+                            ):
+                                parts = compatible_contours(match_orientation(partition, exact))
                 for part in parts:
                     for w in WEIGHTS:
                         contours[w].append(part[w])

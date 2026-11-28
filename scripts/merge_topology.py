@@ -37,18 +37,18 @@ def split_overlapping(contours):
         if any(min(abs(a) for a in part) < 200 or min(part) * max(part) <= 0 for part in areas):
             continue
         l_twists = twist_count(left)
-        if l_twists and best is not None and l_twists >= best[0]:
-            continue
         r_twists = twist_count(right)
         total = l_twists + r_twists
-        if min(l_twists, r_twists) or total > twists:
+        if max(l_twists, r_twists) >= twists and min(l_twists, r_twists) != 0:
+            continue
+        if total > twists:
             continue
         if not total:
             return [left, right]
-        if best is None or total < best[0]:
-            best = total, (left, right) if l_twists == 0 else (right, left)
+        rank = bool(l_twists and r_twists), total
+        if best is None or rank < best[0]:
+            best = rank, (left, right)
     if best is None:
         return None
-    simple, remaining = best[1]
-    tail = split_overlapping(remaining)
-    return [simple, *tail] if tail else None
+    left, right = (split_overlapping(part) for part in best[1])
+    return [*left, *right] if left and right else None
