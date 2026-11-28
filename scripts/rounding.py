@@ -7,9 +7,11 @@ import math
 import statistics as st
 
 from geom import unit, winding
+from union import to_path
 from round_geometry import (
     Contour,
     analyse_master,
+    arc_inside,
     cut_samples,
     emit_contour,
     explicit,
@@ -22,6 +24,7 @@ from round_geometry import (
 )
 from stroke_ends import cap_contacts, is_stroke_end, split_cap
 from measure_helpers import end_angle
+from round_safety import midpoint_contour
 
 ALLO_CORNER_RATIO = {45: 0.709, 400: 0.768, 930: 0.885}   # outer 90deg corner extent / t
 ALLO_END_RATIO = 0.5                                        # stroke end: semicircle
@@ -72,6 +75,7 @@ def round_glyph(masters, cfg):
     records = []
     for w in W:
         info, polys, cpolys = A[w]
+        original_path = to_path(ex[w])
         capped_contours = set()
         for rond in sorted(cfg["ronds"], key=lambda r: (r not in (0, 100), r)):
             scale = 0 if rond == 0 else (1.0 if rond == 100 else cfg["r50"] if rond == 50 else rond / 100)
@@ -204,7 +208,6 @@ def round_glyph(masters, cfg):
                 d1, d2 = r["d1"], r["d2"]
                 A_in = (v[0] - d1[0] * e, v[1] - d1[1] * e)
                 A_out = (v[0] + d2[0] * e, v[1] + d2[1] * e)
-                # centre: intersection of normals at A_in and A_out
                 n1 = (-d1[1], d1[0])
                 n2 = (-d2[1], d2[0])
                 den = n1[0] * n2[1] - n1[1] * n2[0]
@@ -213,7 +216,6 @@ def round_glyph(masters, cfg):
                 t1 = ((A_out[0] - A_in[0]) * n2[1] - (A_out[1] - A_in[1]) * n2[0]) / den
                 Cc = (A_in[0] + n1[0] * t1, A_in[1] + n1[1] * t1)
                 rad = math.dist(Cc, A_in)
-                # circle / line J + dJ*s
                 fx, fy = J[0] - Cc[0], J[1] - Cc[1]
                 b_ = fx * dJ[0] + fy * dJ[1]
                 c_ = fx * fx + fy * fy - rad * rad
@@ -227,24 +229,18 @@ def round_glyph(masters, cfg):
                 if sol > 0.9 * lenJ or sol < -e:
                     return None
                 Pp = (J[0] + dJ[0] * sol, J[1] + dJ[1] * sol)
-                # the meeting point must lie on the arc between the two tangent points
                 cr = lambda a, b: a[0] * b[1] - a[1] * b[0]
                 va = (A_in[0] - Cc[0], A_in[1] - Cc[1])
                 vb = (A_out[0] - Cc[0], A_out[1] - Cc[1])
                 vp = (Pp[0] - Cc[0], Pp[1] - Cc[1])
                 if not (cr(va, vp) * cr(va, vb) >= 0 and cr(vp, vb) * cr(va, vb) >= 0):
                     return None
-                # travel tangent at Pp
                 tng = (-vp[1], vp[0]) if cr(va, vb) > 0 else (vp[1], -vp[0])
                 tng = unit(*tng)
                 seq = P["pin"] if side == "in" else P["pout"]
                 cons_v = [j if side == "in" else (j + 1) % m for j in seq]
                 return dict(P=Pp, d=tng, cons_v=cons_v, cons_s=list(seq))
 
-            def junction_ok(key, side, e):
-                return junction_geom(key, e, side) is not None
-
-            # budgets
             lim = {key: dict(e_in=d["e"], e_out=d["e"]) for key, d in want.items()}
             for key, d in want.items():
                 ci, k = key
@@ -273,14 +269,13 @@ def round_glyph(masters, cfg):
                     lim[key]["e_out"] = min(lim[key]["e_out"], ea)
                     lim[b]["e_in"] = min(lim[b]["e_in"], eb)
                 else:
-                    if not junction_ok(key, "out", d["e"]):
+                    if junction_geom(key, d["e"], "out") is None:
                         lim[key]["e_out"] = min(lim[key]["e_out"], 0.95 * L)
                 a = (ci, P["in_stop"])
                 if not (a in want and a != key):
-                    if not junction_ok(key, "in", d["e"]):
+                    if junction_geom(key, d["e"], "in") is None:
                         lim[key]["e_in"] = min(lim[key]["e_in"], 0.95 * P["Lin"])
             if cfg.get("sym_ends"):
-                # both corners of a stroke end get the same extent
                 for key, d in want.items():
                     if d["kind"] != "end":
                         continue
@@ -383,8 +378,9 @@ def round_glyph(masters, cfg):
                     ok_e = None
                     for fr in (1.0, 0.7, 0.5, 0.35, 0.25, 0.15):
                         arc = make_arc(key, e * fr, sq)
-                        A_in, K1, K2, A_out = arc["pts"]
-                        samples = cut_samples(r, (A_in, K1, K2, A_out))
+                        if not arc_inside(arc, original_path, polys):
+                            continue
+                        samples = cut_samples(r, arc["pts"])
                         states = []
                         for p in samples:
                             wo = others_winding(cpolys, ci, *p)
@@ -411,7 +407,7 @@ def round_glyph(masters, cfg):
                 arcs[key] = (arc, e)
                 notes[key] = note
 
-            caps = {}
+            caps, cap_radii = {}, {}
             skewed = set()
             if rond == 100:
                 for key, first in want.items():
@@ -433,7 +429,8 @@ def round_glyph(masters, cfg):
                         skewed.add(key)
                         if w != 930:
                             continue
-                    if aligned and (e_first >= 0.8 * first["e"] and e_second >= 0.8 * second["e"]):
+                    if aligned and (cfg.get("only_skew_caps") or
+                                    (e_first >= 0.8 * first["e"] and e_second >= 0.8 * second["e"])):
                         continue
                     before = arcs.get((ci, path["in_stop"]), (None, 0))[1]
                     after = arcs.get((ci, paths[partner]["out_stop"]), (None, 0))[1]
@@ -449,11 +446,14 @@ def round_glyph(masters, cfg):
                     pts, incoming, outgoing, (a, b) = cap
                     first_extent = min(a, path["Lout"] / 2)
                     second_extent = min(b, path["Lout"] / 2)
-                    if aligned and (first_extent < e_first or second_extent < e_second):
+                    radius = math.dist(pts[0], pts[1])
+                    if aligned and (radius < e_first / first["tan_half"] or
+                                    radius < e_second / second["tan_half"]):
                         continue
                     _, d1, land_in, cv_in, cs_in = incoming
                     _, d2, land_out, cv_out, cs_out = outgoing
                     left_arc, right_arc = split_cap(pts)
+                    cap_radii[key] = cap_radii[partner] = radius
                     middle_tangent = unit(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])
                     end_segs = path["pout"]
                     caps[key] = (dict(pts=left_arc, land_in=land_in, land_out=None, d1=d1, d2=middle_tangent,
@@ -475,7 +475,8 @@ def round_glyph(masters, cfg):
                     th = d.get("tan_half", 1) or 1
                     records.append(dict(
                         w=w, ci=ci, k=k, kind=d["kind"], t=d["t"], ang=row["ang"],
-                        convex=row["convex"], e=extent, rt=d["rt"], tan_half=th, r=extent / th,
+                        convex=row["convex"], e=extent, rt=d["rt"], tan_half=th,
+                        r=cap_radii.get(key, extent / th),
                         Lin=path["Lin"], Lout=path["Lout"], next_k=path["out_stop"],
                         in_corner=(ci, path["in_stop"]) in want,
                         out_corner=(ci, path["out_stop"]) in want,
@@ -493,8 +494,6 @@ def round_glyph(masters, cfg):
             if rond == 50 and (w, 0) in out:
                 for ci in capped_contours:
                     sharp, rounded = out[w, 0][ci], out[w, 100][ci]
-                    out[w, rond][ci] = [
-                        [a[0] + (b[0] - a[0]) * scale, a[1] + (b[1] - a[1]) * scale, a[2]]
-                        for a, b in zip(sharp, rounded)
-                    ]
+                    regular = out[w, rond][ci]
+                    out[w, rond][ci] = midpoint_contour(sharp, rounded, regular, ex[w], scale)
     return out, records, corner

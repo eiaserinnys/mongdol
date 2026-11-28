@@ -3,7 +3,7 @@ import math
 import numpy as np
 
 from geom import flatten_points, ttf_to_points, unit
-from union import ev, segments, to_path
+from union import ev, pathops_union, ref_points, segments, to_path
 
 
 def sarea(contour):
@@ -31,7 +31,7 @@ def curvature_changes(contours):
         return unit(b[0] - a[0], b[1] - a[1])
 
     total = 0
-    for contour in contours:
+    for contour in ref_points(pathops_union(contours)):
         tangents = []
         for a, control, b in segments([contour])[0]:
             if max(math.dist(a, b), math.dist(a, control or b)) < 1e-6:

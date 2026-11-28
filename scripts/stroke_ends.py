@@ -26,7 +26,8 @@ def cap_contacts(walk_in, walk_out, limits, width, polys):
         offset = sum(a * b for a, b in zip(axis, chord))
         return offset, incoming, outgoing
 
-    for depth in (0.55, 0.72, 0.9, 1.1, 1.35, 1.65):
+    best, best_handle = None, 0.0
+    for depth in (0.55, 0.72, 0.9, 1.1, 1.35, 1.65, 2.0):
         a, b = min(depth * width, max_in), min(depth * width, max_out)
         diff, _, _ = at(a, b)
         if diff > 0:
@@ -58,13 +59,19 @@ def cap_contacts(walk_in, walk_out, limits, width, polys):
         # Two quadratics with a shared implicit midpoint and tangent.
         for factor in (0.5, 0.4, 0.3, 0.2):
             handle = diameter * factor
+            if handle <= best_handle:
+                break
             c = (p[0] + u[0] * handle, p[1] + u[1] * handle)
             d = (q[0] - v[0] * handle, q[1] - v[1] * handle)
             mid = ((c[0] + d[0]) / 2, (c[1] + d[1]) / 2)
             if all(winding(polys, *ev(seg, i / 12))
                    for seg in ((p, c, mid), (mid, d, q)) for i in range(1, 12)):
-                return (p, c, d, q), incoming, outgoing, (a, b)
-    return None
+                best = (p, c, d, q), incoming, outgoing, (a, b)
+                if handle >= width / 2:
+                    return best
+                best_handle = handle
+                break
+    return best
 
 
 

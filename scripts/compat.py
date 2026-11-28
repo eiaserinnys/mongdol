@@ -93,44 +93,36 @@ def label_master(contours):
     return labelled, None
 
 
-def supersequence(seqs):
-    """Merge cyclic label sequences (lists) of several masters."""
-    common = set(seqs[0])
-    for s in seqs[1:]:
-        common &= set(s)
+def supersequence(seqs, separate_conflicts=False):
+    common = set.intersection(*(set(seq) for seq in seqs))
     if not common:
         return None
-    start = next(l for l in seqs[0] if l in common)
-    rot = []
-    for s in seqs:
-        i = s.index(start)
-        rot.append(s[i:] + s[:i])
+    start = next(label for label in seqs[0] if label in common)
+    rot = [seq[seq.index(start):] + seq[:seq.index(start)] for seq in seqs]
+    names = [{label: label for label in seq} for seq in seqs]
     pos = [0] * len(rot)
     out = []
     while any(pos[i] < len(rot[i]) for i in range(len(rot))):
-        cands = [rot[i][pos[i]] for i in range(len(rot)) if pos[i] < len(rot[i])]
-        chosen = None
-        for c in cands:
-            # c must not appear later (beyond current head) in any other sequence
-            ok = True
-            for i in range(len(rot)):
-                rest = rot[i][pos[i] + 1:]
-                if c in rest:
-                    ok = False
-                    break
-            if ok:
-                chosen = c
-                break
+        candidates = [rot[i][pos[i]] for i in range(len(rot)) if pos[i] < len(rot[i])]
+        chosen = next((label for label in candidates
+                       if not any(label in seq[pos[i]+1:] for i, seq in enumerate(rot))), None)
         if chosen is None:
-            return None
+            if not separate_conflicts:
+                return None
+            chosen = max(candidates, key=candidates.count)
+            for i, seq in enumerate(rot):
+                if chosen in seq[pos[i]+1:]:
+                    alias = ("unpaired", i, chosen)
+                    seq[seq.index(chosen)] = alias
+                    names[i][alias] = chosen
         out.append(chosen)
-        for i in range(len(rot)):
-            if pos[i] < len(rot[i]) and rot[i][pos[i]] == chosen:
+        for i, seq in enumerate(rot):
+            if pos[i] < len(seq) and seq[pos[i]] == chosen:
                 pos[i] += 1
-    return out
+    return out, names
 
 
-def compat_merge(group_orig, weights):
+def compat_merge(group_orig, weights, separate_conflicts=False):
     lab = {}
     for w in weights:
         l, err = label_master(group_orig[w])
@@ -180,9 +172,16 @@ def compat_merge(group_orig, weights):
             if len(set(seq)) != len(seq):
                 return None, "duplicate labels"
             info[w] = (seq, seg)
-        sup = supersequence([info[w][0] for w in weights])
-        if sup is None:
+        sequence = supersequence([info[w][0] for w in weights], separate_conflicts)
+        if sequence is None:
             return None, "order conflict"
+        sup, names = sequence
+        for w, order_names in zip(weights, names):
+            seq, original = info[w]
+            active_labels = {label for label in sup if label in order_names}
+            assigned = {label for label in active_labels if label[0] == "unpaired"}
+            active_labels -= {order_names[label] for label in assigned}
+            info[w] = (active_labels, {label: original[order_names[label]] for label in active_labels})
         # slot types: quad if any master has a real quad starting at that label
         n = len(sup)
         quad = [any(info[w][1].get(sup[k], (None, None))[1] is not None for w in weights) for k in range(n)]

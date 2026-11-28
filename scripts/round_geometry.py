@@ -271,3 +271,29 @@ def emit_contour(c, corners, arcs):
                 cpt = blossom(*s, rng[k][0], rng[k][1])
             pts.append([cpt[0], cpt[1], 0])
     return pts
+
+
+
+def arc_inside(arc, path, polys):
+    p, c, d, q = arc["pts"]
+    midpoint = ((c[0] + d[0]) / 2, (c[1] + d[1]) / 2)
+    for segment in ((p, c, midpoint), (midpoint, d, q)):
+        for t in (0.12, 0.25, 0.5, 0.75, 0.88):
+            x, y = qev(*segment, t)
+            if path.contains((x, y)):
+                continue
+            if not any(
+                point_near_edge(x, y, a, b)
+                for poly in polys for a, b in zip(poly, poly[1:] + poly[:1])
+            ):
+                return False
+    return True
+
+
+def point_near_edge(x, y, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length = dx * dx + dy * dy
+    if not length:
+        return False
+    t = min(1, max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / length))
+    return (x - a[0] - dx * t) ** 2 + (y - a[1] - dy * t) ** 2 <= 2.25

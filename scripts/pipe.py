@@ -100,8 +100,10 @@ def _init(run):
 
 
 def _one(item):
+    from measure_helpers import curvature_changes
     from merge_fn import merge_glyph
     import rounding
+    from round_safety import preserve_supported_contours
     ch, gn, kind = item
     rec = dict(ch=ch, gn=gn, kind=kind)
     try:
@@ -112,13 +114,18 @@ def _one(item):
         if len(orig[400]) == 0:
             rec.update(status="empty", t_merge=0, t_round=0)
             return rec
-        m, status = merge_glyph(ch, gn, orig)
+        m, status = merge_glyph(ch, gn, orig, preserve_turns=kind == "latin")
         t1 = time.process_time()
         rec.update(t_merge=t1 - t0, merge_status=status, kept=m["kept"], unstable=m["unstable"],
                    final_err=m["final_err"], notes=[n for n in m["notes"] if n[0] != "xor"])
         masters = {w: m["contours"][w] for w in WEIGHTS}
         try:
-            out, records, corner = rounding.round_glyph(masters, CFG)
+            out, records, _ = rounding.round_glyph(masters, CFG)
+            if kind == "latin" and curvature_changes(out[930, 100]) > curvature_changes(orig[930]):
+                alternate, alternate_records, _ = rounding.round_glyph(masters, dict(CFG, only_skew_caps=True))
+                if curvature_changes(alternate[930, 100]) < curvature_changes(out[930, 100]):
+                    out, records = alternate, alternate_records
+            preserve_supported_contours(orig, out, records)
             rec.update(out=out, records=records, status="ok")
         except Exception as e:  # noqa
             rec.update(status="round_error", error=repr(e)[:300], tb=traceback.format_exc()[-800:])
