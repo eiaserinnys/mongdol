@@ -10,18 +10,18 @@ import unicodedata
 from pathlib import Path
 
 import numpy as np
+import pathops
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 import pipe
 from common import PRET_VF, RONDS, WEIGHTS
-from measure_helpers import curvature_changes, end_angle, outside_distance, sarea, self_intersects
-from render import labeled, render_text, stack, to_img
-from stroke_ends import is_stroke_end
+from measure_helpers import curvature_changes, end_angle, sarea, self_intersects
+from outline_checks import MIDPOINTS, SHARP_WEIGHTS, visible_outside_distance
+from render import instance_face, labeled, render_text, render_with_face, stack, to_img
 
 FLAWS = "쌈짧쳇삶꿻뷁쀍깃놋깩롰샲곬쪬sea&P"
 MIXED = "몽돌 Mongdol 다람쥐 헌 쳇바퀴에 타고파 2026!"
-MIDPOINTS = ((200, 100), (650, 100), (400, 50), (650, 50), (200, 50), (930, 75), (45, 25))
 
 
 def select(run):
@@ -67,8 +67,13 @@ def select(run):
 
 def corner_metrics(results, names, w):
     short30, short80, ends = {}, {}, []
+    moved_corners, moved_glyphs = 0, set()
     for name in names:
         rows = {(r["ci"], r["k"]): r for r in results[name]["records"] if r["w"] == w}
+        moved_count = sum(row["moved_to_end"] for row in rows.values())
+        if moved_count:
+            moved_corners += moved_count
+            moved_glyphs.add(name)
         for key, row in rows.items():
             if not row["convex"] or row["note"] == "hidden" or row["rt"] <= 0:
                 continue
@@ -85,7 +90,7 @@ def corner_metrics(results, names, w):
             length = row["Lout"]
             if 1 <= length <= 1.3 * min(row["t"], partner["t"]):
                 ends.append((row["e"] + partner["e"]) / length >= 0.75)
-    return short30, short80, sum(ends) / len(ends) if ends else 0
+    return short30, short80, sum(ends) / len(ends) if ends else 0, (moved_corners, len(moved_glyphs))
 
 
 def stroke_metrics(results, names, original):
@@ -95,7 +100,7 @@ def stroke_metrics(results, names, original):
         rows = {(r["ci"], r["k"]): r for r in result["records"] if r["w"] == 930}
         for key, row in rows.items():
             partner = rows.get((key[0], row["next_k"]))
-            if partner and is_stroke_end(row, partner):
+            if row["stroke_end"]:
                 angles.append((name, end_angle(row["enter"], partner["exit"])))
                 if row["skewed"] and not row["capped"]:
                     unjoined.append((name, row["v"]))
@@ -109,45 +114,69 @@ def stroke_metrics(results, names, original):
 
 def inspect_fonts(directory, names, chars):
     outside = (0.0, None)
-    twists, flips = [], []
+    twists, flips, widths = [], [], []
     for w in WEIGHTS:
         with TTFont(directory / f"pret-{w}.ttf") as original:
             originals = {name: pipe.glyph_points(original, name) for name in names}
+            metrics = original["hmtx"].metrics
         for rond in RONDS:
             with TTFont(directory / f"master-{w}-{rond}.ttf") as rounded:
+                widths.extend((name, w, rond) for name, (advance, _) in metrics.items()
+                              if advance != rounded["hmtx"][name][0])
+                if not rond:
+                    sharp_areas = {name: [sarea(c) for c in pipe.glyph_points(rounded, name)] for name in names}
                 for name in names:
                     outlines = pipe.glyph_points(rounded, name)
                     if rond:
-                        distance = outside_distance(originals[name], outlines)
+                        try:
+                            distance = visible_outside_distance(originals[name], outlines)
+                        except pathops.PathOpsError:
+                            distance = math.inf
                         if distance > outside[0]:
                             outside = (distance, (name, w, rond))
+                        flips.extend((name, w, rond, i) for i, (area, contour) in
+                                     enumerate(zip(sharp_areas[name], outlines))
+                                     if abs(area) > 50 and area * sarea(contour) < 0)
                     twists.extend((name, w, rond, i) for i, c in enumerate(outlines) if self_intersects(c))
     vf = directory / "Test-VF.ttf"
-    for w, rond in MIDPOINTS:
-        before = instantiateVariableFont(TTFont(vf), {"wght": w, "ROND": 0})
-        after = instantiateVariableFont(TTFont(vf), {"wght": w, "ROND": rond})
-        try:
-            for name in names:
-                for i, (a, b) in enumerate(zip(pipe.glyph_points(before, name), pipe.glyph_points(after, name))):
-                    area = sarea(a)
-                    if abs(area) > 50 and area * sarea(b) < 0:
-                        flips.append((name, w, rond, i))
-                    if self_intersects(b):
-                        twists.append((name, w, rond, i))
-        finally:
-            before.close()
-            after.close()
+    for w in sorted({w for w, _ in MIDPOINTS}):
+        with TTFont(vf) as font:
+            with instantiateVariableFont(font, {"wght": w, "ROND": 0}) as sharp:
+                areas = {}
+                for name in names:
+                    outlines = pipe.glyph_points(sharp, name)
+                    areas[name] = [sarea(c) for c in outlines]
+                    twists.extend((name, w, 0, i) for i, c in enumerate(outlines) if self_intersects(c))
+            for _, rond in (loc for loc in MIDPOINTS if loc[0] == w):
+                with instantiateVariableFont(font, {"wght": w, "ROND": rond}) as rounded:
+                    for name in names:
+                        for i, (area, c) in enumerate(zip(areas[name], pipe.glyph_points(rounded, name))):
+                            if abs(area) > 50 and area * sarea(c) < 0:
+                                flips.append((name, w, rond, i))
+                            if self_intersects(c):
+                                twists.append((name, w, rond, i))
+    pixels, max_diff, render_mismatches = compare_sharp_renders(vf, chars)
+    return outside, sorted(set(twists)), sorted(set(flips)), pixels, max_diff, widths, render_mismatches
+
+
+def compare_sharp_renders(vf, chars, weights=SHARP_WEIGHTS):
     pixels, max_diff = 0, 0
-    for w in WEIGHTS:
+    render_mismatches = []
+    for w in weights:
+        original = instance_face(PRET_VF, 160, w)
+        rounded = instance_face(str(vf), 160, w, 0)
         for ch in chars:
-            orig = render_text(PRET_VF, ch, 160, w).astype(np.int16)
-            new = render_text(str(vf), ch, 160, w, 0).astype(np.int16)
+            orig = render_with_face(original, ch, 160).astype(np.int16)
+            new = render_with_face(rounded, ch, 160).astype(np.int16)
             width = max(orig.shape[1], new.shape[1])
             diff = abs(np.pad(orig, ((0, 0), (0, width - orig.shape[1])))
                        - np.pad(new, ((0, 0), (0, width - new.shape[1]))))
-            pixels += np.count_nonzero(diff > 128)
+            count = int(np.count_nonzero(diff > 128))
+            if count:
+                render_mismatches.append((ch, w, count))
+            pixels += count
             max_diff = max(max_diff, int(diff.max()))
-    return outside, twists, flips, pixels, max_diff
+    return pixels, max_diff, render_mismatches
 
 
 def specimens(vf, out, worst, others):
@@ -173,10 +202,21 @@ def specimens(vf, out, worst, others):
 def report(out, directory, cohorts, others, results):
     vf = directory / "Test-VF.ttf"
     hangul = cohorts["hangul"]
-    short30, short80, ends = corner_metrics(results, hangul, 930)
-    thin = len(corner_metrics(results, hangul, 45)[1])
-    regular = len(corner_metrics(results, hangul, 400)[1])
-    latin = len(corner_metrics(results, cohorts["latin"], 930)[1])
+    short30, short80, ends, moved = corner_metrics(results, hangul, 930)
+    _, thin, _, thin_moved = corner_metrics(results, hangul, 45)
+    _, regular, _, regular_moved = corner_metrics(results, hangul, 400)
+    _, latin, _, latin_moved = corner_metrics(results, cohorts["latin"], 930)
+    stages = {stage: sum(result.get("stage") == stage for result in results.values())
+              for stage in ("merged", "overlap", "reduced", "original")}
+    kept = stages["overlap"] + stages["reduced"] + stages["original"]
+    partial_merges = sum(result.get("stage") == "merged" and result.get("merged_with_overlaps", False)
+                         for result in results.values())
+    shrunk = stages["reduced"] + stages["original"]
+    original_count = stages["original"]
+    unmeasured = sum("original measurement" in result.get("failures", {}) for result in results.values())
+
+    def moved_text(count):
+        return f"end 이동 {count[0]}모서리·{count[1]}자"
     minima = {name: short80.get(name, 1) for name in hangul}
     worst = "".join(results[gn]["ch"] for gn in sorted(minima, key=lambda gn: (minima[gn], gn))[:24])
     specimens(vf, out, worst, others)
@@ -190,28 +230,37 @@ def report(out, directory, cohorts, others, results):
     except (ValueError, AttributeError):
         warnings = None
     with TTFont(directory / "pret-930.ttf") as original:
-        angles, bad_angles, increases, unjoined = stroke_metrics(results, cohorts["latin"], original)
+        angles, bad_angles, increases, unjoined = stroke_metrics(
+            results, cohorts["latin"] | {gn for _, gn in others}, original
+        )
     with TTFont(vf) as font:
         cmap = font.getBestCmap()
         chars = sorted({chr(cp) for cp, gn in cmap.items() if gn in results or font["glyf"][gn].isComposite()})
         names = sorted(set(results) | {cmap[ord(ch)] for ch in chars})
-    outside, twists, flips, pixels, max_diff = inspect_fonts(directory, names, chars)
+    outside, twists, flips, pixels, max_diff, widths, render_mismatches = inspect_fonts(directory, names, chars)
     min_angle = min((angle for _, angle in angles), default=math.nan)
     max_angle = max((angle for _, angle in angles), default=math.nan)
     rows = [
         ("한글 30% 미만", "182자", f"{len(short30)}자", "≤40자", len(short30) <= 40),
-        ("한글 80% 미만", "285자", f"{len(short80)}자", "≤160자", len(short80) <= 160),
-        ("한글 45·400", "50·24자", f"{thin}·{regular}자", "≤50·24자", thin <= 50 and regular <= 24),
+        ("한글 80% 미만", "285자", f"{len(short80)}자 ({moved_text(moved)})", "≤160자", len(short80) <= 160),
+        ("한글 45·400", "50·24자", f"{len(thin)}·{len(regular)}자 ({moved_text(thin_moved)} / {moved_text(regular_moved)})",
+         "≤50·24자", len(thin) <= 50 and len(regular) <= 24),
         ("한글 반원", "96.2%", f"{ends:.2%}", "≥97%", ends >= 0.97),
-        ("라틴 80% 미만", "19자", f"{latin}자", "≤5자", latin <= 5),
+        ("라틴 80% 미만", "19자", f"{len(latin)}자 ({moved_text(latin_moved)})", "≤5자", len(latin) <= 5),
         ("원본 밖 거리", "s 0.155 / e 0.037단위", f"{outside[0]:.3f}단위", "≤3단위", outside[0] <= 3),
         ("꼬임·뒤집힘", "중간 인스턴스 28·0건", f"{len(twists)}·{len(flips)}건", "0·0건", not (twists or flips)),
         ("보간 보고", "1건", f"{warnings if warnings is not None else '집계 실패'} (종료 {interpolatable.returncode})", "0건",
          warnings == 0 and interpolatable.returncode == 0 and not interpolatable.stderr.strip()),
-        ("ROND 0 화소", "0개 (최대 127)", f"{pixels}개 (최대 {max_diff})", "차이 >128인 화소 0개", pixels == 0),
-        ("라틴 접점·곡률", "s 137–138° / e 49.57° / a 42.87°",
+        ("ROND 0 화소·글자 폭", "0개 (최대 127)", f"{pixels}개 (최대 {max_diff}) / 폭 차이 {len(widths)}개",
+         "차이 >128인 화소 0개 / 폭 차이 0개", pixels == 0 and not widths),
+        ("라틴·그 밖 접점과 곡률", "s 137–138° / e 49.57° / a 42.87°",
          f"{min_angle:.2f}–{max_angle:.2f}° / 각도 초과 {len(bad_angles)}곳 / 미합침 {len(unjoined)}곳 / 곡률 증가 {len(increases)}자",
          "모두 75–105° / 미합침 0곳 / 곡률 증가 0자", bool(angles) and not (bad_angles or increases or unjoined)),
+        ("글자별 안전망", "—",
+         f"겹침 유지 {kept}자 / 반지름 축소 {shrunk}자 / 원본 모양 {original_count}자 "
+         f"(단계별 {stages['overlap']}·{stages['reduced']}·{original_count}) / "
+         f"첫 단계의 부분 합치기 {partial_merges}자 / 측정 실패 {unmeasured}자",
+         "반지름 축소 ≤22자 / 원본 모양 ≤5자 / 측정 실패 0자", shrunk <= 22 and original_count <= 5 and not unmeasured),
     ]
     lines = ["| 기준 | 조사 값 | 지금 값 | 한도 | 판정 |", "|---|---|---|---|---|"]
     for i, (label, baseline, actual, limit, passed) in enumerate(rows, 1):
@@ -220,6 +269,10 @@ def report(out, directory, cohorts, others, results):
         lines.append(line)
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     (out / "details.json").write_text(json.dumps(dict(outside=outside, twists=twists, flips=flips,
+                                                      widths=widths, render_mismatches=render_mismatches,
+                                                      latin_short=latin, stages=stages,
+                                                      fallback={gn: {"stage": rec["stage"], "reasons": rec["failures"]}
+                                                                for gn, rec in results.items() if rec.get("failures")},
                                                       bad_angles=bad_angles, curvature_increases=increases, unjoined=unjoined),
                                                  indent=2, ensure_ascii=False))
     return all(row[-1] for row in rows)

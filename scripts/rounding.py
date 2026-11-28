@@ -22,12 +22,12 @@ from round_geometry import (
     seg_len,
     thickness,
 )
-from stroke_ends import cap_contacts, is_stroke_end, split_cap
+from stroke_ends import cap_contacts, is_stroke_end, split_cap, stroke_end_measurement
 from measure_helpers import end_angle
 from round_safety import midpoint_contour
-
-ALLO_CORNER_RATIO = {45: 0.709, 400: 0.768, 930: 0.885}   # outer 90deg corner extent / t
-ALLO_END_RATIO = 0.5                                        # stroke end: semicircle
+ALLO_CORNER_RATIO = {45: 0.709, 400: 0.768, 930: 0.885}
+ALLO_END_RATIO = 0.5
+HEAVY = 930
 SQUIRCLE_SCALE = 0.761
 
 
@@ -39,6 +39,7 @@ def contact(arc, row, side):
 def round_glyph(masters, cfg):
     """masters: {w: contours (TrueType [x,y,on])}. Returns outputs, records."""
     W = sorted(masters)
+    radius_factors = cfg.get("radius_factors", {})
     ex = {w: [explicit(c) for c in masters[w]] for w in W}
     n_on = [[sum(1 for p in c if p[2]) for c in ex[w]] for w in W]
     assert all(x == n_on[0] for x in n_on), "structure mismatch"
@@ -94,7 +95,6 @@ def round_glyph(masters, cfg):
                         rt = med[w] / 2 * cfg["v6_coef"]
                         kind = "v6"
                     else:
-                        # end-type: an adjacent edge shared with another convex corner, length <= 1.3 t
                         kind = "corner"
                         if t:
                             for side, L in (("in", r["len_in"]), ("out", r["len_out"])):
@@ -175,6 +175,9 @@ def round_glyph(masters, cfg):
                         if all(width):
                             target = ALLO_CORNER_RATIO[w] * min(width) * d["tan_half"] * scale
                             d["e"] = max(d["e"], target)
+            for (ci, _), target in want.items():
+                target["e"] *= radius_factors.get(ci, 1)
+
             def junction_geom(key, e, side):
                 """Arc end where the full circle meets the segment beyond a concave stop."""
                 if not cfg.get("junction"):
@@ -191,7 +194,6 @@ def round_glyph(masters, cfg):
                 if rs is None or corner[ci][stop] or rs["convex"] or rs["ang"] < cfg["min_angle"]:
                     return None
                 segs = P["segs"]
-                # segment beyond the stop, oriented away from the corner
                 if side == "out":
                     sb = segs[stop]
                     if sb[1] is not None:
@@ -275,21 +277,6 @@ def round_glyph(masters, cfg):
                 if not (a in want and a != key):
                     if junction_geom(key, d["e"], "in") is None:
                         lim[key]["e_in"] = min(lim[key]["e_in"], 0.95 * P["Lin"])
-            if cfg.get("sym_ends"):
-                for key, d in want.items():
-                    if d["kind"] != "end":
-                        continue
-                    ci, k = key
-                    P = paths[key]
-                    b = (ci, P["out_stop"])
-                    if b in want and b != key and want[b]["kind"] == "end" and d["t"] and P["Lout"] <= 1.3 * d["t"]:
-                        ea = min(lim[key]["e_in"], lim[key]["e_out"])
-                        eb = min(lim[b]["e_in"], lim[b]["e_out"])
-                        m_ = min(ea, eb)
-                        for kk in (key, b):
-                            lim[kk]["e_in"] = min(lim[kk]["e_in"], m_)
-                            lim[kk]["e_out"] = min(lim[kk]["e_out"], m_)
-
             def walk(key, e, side):
                 P = paths[key]
                 segs, lens = P["segs"], P["lens"]
@@ -376,7 +363,7 @@ def round_glyph(masters, cfg):
                     outside = (r["v"][0] - 2 * bis[0], r["v"][1] - 2 * bis[1])
                     wq = winding(cpolys[ci], *outside)
                     ok_e = None
-                    for fr in (1.0, 0.7, 0.5, 0.35, 0.25, 0.15):
+                    for fr in ((1.0, 0.9, 0.8) if w == HEAVY else (1.0,)) + (0.7, 0.5, 0.35, 0.25, 0.15):
                         arc = make_arc(key, e * fr, sq)
                         if not arc_inside(arc, original_path, polys):
                             continue
@@ -386,11 +373,13 @@ def round_glyph(masters, cfg):
                             wo = others_winding(cpolys, ci, *p)
                             wa = winding(cpolys[ci], *p)
                             states.append(((wo + wa) != 0, (wo + wq) != 0))
-                        if cfg.get("vis_inside_only"):
-                            filled = [af for bf, af in states if bf]
-                            okv = len(filled) >= 3 and not any(filled)
+                        removed = sum(bf and not af for bf, af in states)
+                        if cfg.get("keep_overlaps"):
+                            okv = r["convex"] and removed >= 3 and not any(af and not bf for bf, af in states)
+                        elif cfg.get("vis_inside_only"):
+                            okv = removed >= 3 and not any(bf and af for bf, af in states)
                         else:
-                            okv = all(bf and not af for bf, af in states)
+                            okv = removed == len(states)
                         if okv:
                             ok_e = e * fr
                             note = "" if fr == 1.0 else f"shrunk{fr}"
@@ -410,11 +399,17 @@ def round_glyph(masters, cfg):
             caps, cap_radii = {}, {}
             skewed = set()
             if rond == 100:
+                source_rows = {key: dict(info[key[0]][key[1]], t=d["t"], Lout=paths[key]["Lout"],
+                                         next_k=paths[key]["out_stop"]) for key, d in want.items()}
+                ends, moved = stroke_end_measurement(source_rows)
                 for key, first in want.items():
                     ci, k = key
                     path = paths[key]
                     partner = (ci, path["out_stop"])
-                    if partner == key or partner not in want or key in caps or partner in caps:
+                    if (partner == key or partner not in want or key in caps or partner in caps
+                            or ci in radius_factors or (w == HEAVY and key not in ends)):
+                        continue
+                    if cfg.get("keep_overlaps") and any(notes[k] in ("hidden", "partly_covered") for k in (key, partner)):
                         continue
                     left, right = info[ci][k], info[ci][partner[1]]
                     second = want[partner]
@@ -425,11 +420,12 @@ def round_glyph(masters, cfg):
                     following, e_second = arcs[partner]
                     angle = end_angle(contact(prior, left, "in"), contact(following, right, "out"))
                     aligned = 75 <= angle <= 105
-                    if not aligned:
+                    oblique = w == HEAVY and key in ends and (key in moved or not aligned)
+                    if oblique or not aligned:
                         skewed.add(key)
-                        if w != 930:
+                        if w != HEAVY:
                             continue
-                    if aligned and (cfg.get("only_skew_caps") or
+                    if aligned and not oblique and (cfg.get("only_skew_caps") or
                                     (e_first >= 0.8 * first["e"] and e_second >= 0.8 * second["e"])):
                         continue
                     before = arcs.get((ci, path["in_stop"]), (None, 0))[1]
@@ -440,16 +436,18 @@ def round_glyph(masters, cfg):
                         if after else paths[partner]["Lout"] * 0.98,
                     )
                     cap = cap_contacts(lambda e: walk(key, e, "in"), lambda e: walk(partner, e, "out"),
-                                       limits, min(first["t"], second["t"]), polys)
+                                       limits, min(first["t"], second["t"]), polys, refine_contacts=w == HEAVY)
                     if cap is None:
                         continue
                     pts, incoming, outgoing, (a, b) = cap
                     first_extent = min(a, path["Lout"] / 2)
                     second_extent = min(b, path["Lout"] / 2)
                     radius = math.dist(pts[0], pts[1])
-                    if aligned and (radius < e_first / first["tan_half"] or
-                                    radius < e_second / second["tan_half"]):
-                        continue
+                    if aligned and not oblique:
+                        previous = max(e_first / first["tan_half"], e_second / second["tan_half"])
+                        target = min(previous, 0.8 * max(first["rt"], second["rt"])) if w == HEAVY else previous
+                        if radius < target:
+                            continue
                     _, d1, land_in, cv_in, cs_in = incoming
                     _, d2, land_out, cv_out, cs_out = outgoing
                     left_arc, right_arc = split_cap(pts)
@@ -473,9 +471,11 @@ def round_glyph(masters, cfg):
                     enter = contact(arc, row, "in")
                     exit_point = contact(arc, row, "out")
                     th = d.get("tan_half", 1) or 1
+                    moved_to_end = key in moved and d["kind"] != "end"
                     records.append(dict(
-                        w=w, ci=ci, k=k, kind=d["kind"], t=d["t"], ang=row["ang"],
-                        convex=row["convex"], e=extent, rt=d["rt"], tan_half=th,
+                        w=w, ci=ci, k=k, kind="end" if moved_to_end else d["kind"], t=d["t"], ang=row["ang"],
+                        moved_to_end=moved_to_end, stroke_end=key in ends,
+                        convex=row["convex"], e=extent, rt=ALLO_END_RATIO * d["t"] if moved_to_end else d["rt"], tan_half=th,
                         r=cap_radii.get(key, extent / th),
                         Lin=path["Lin"], Lout=path["Lout"], next_k=path["out_stop"],
                         in_corner=(ci, path["in_stop"]) in want,

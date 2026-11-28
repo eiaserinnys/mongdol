@@ -12,13 +12,13 @@ import pickle
 import random
 import sys
 import time
-import traceback
+import unicodedata
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-from common import PRET_VF, WEIGHTS, RONDS, WORK
+from common import AXIS_LIMITS, PRET_VF, WEIGHTS, RONDS, WORK
 
 V9_47 = "닭뷁쀍쌈쐐굵욺값쳇짧시삶꿻다람쥐헌바퀴에타고파한글둥근폰트몸꽃잎밟넋앉않읊핥왜외의흙볶됐뀄훑묶"
 LATIN_EXTRA = "ÀÉÑÖÜßàéñöüçÇæÆøØœŒŁłđĐðÐþÞħıŋ€£¥©®°±×÷¶§•…–—‘’“”«»¿¡"
@@ -91,48 +91,58 @@ def cmd_prep(run):
 
 
 _FONTS = None
+_SHARP_RASTER = None
+_HANGUL_GLYPHS = None
 
 
 def _init(run):
-    global _FONTS
+    global _FONTS, _SHARP_RASTER, _HANGUL_GLYPHS
+    from render import SharpRaster
+
     d = rdir(run)
     _FONTS = {w: TTFont(f"{d}/pret-{w}.ttf") for w in WEIGHTS}
+    _SHARP_RASTER = SharpRaster(PRET_VF)
+
+    with TTFont(PRET_VF) as source:
+        cmap = source.getBestCmap()
+        glyf = source["glyf"]
+        hangul = {name for cp, name in cmap.items() if unicodedata.name(chr(cp), "").startswith("HANGUL ")}
+        other = set(cmap.values()) - hangul
+
+        def components(names):
+            found = set()
+            pending = list(names)
+            while pending:
+                name = pending.pop()
+                if name not in found:
+                    found.add(name)
+                    if glyf[name].isComposite():
+                        pending.extend(part.glyphName for part in glyf[name].components)
+            return found
+
+        _HANGUL_GLYPHS = hangul | (components(hangul) - components(other))
 
 
 def _one(item):
-    from measure_helpers import curvature_changes
     from merge_fn import merge_glyph
-    import rounding
-    from round_safety import preserve_supported_contours
+    from outline_checks import SHARP_WEIGHTS
+    from round_safety import round_with_safety
+
     ch, gn, kind = item
-    rec = dict(ch=ch, gn=gn, kind=kind)
-    try:
-        orig = {w: glyph_points(_FONTS[w], gn) for w in WEIGHTS}
-        rec["n_contours"] = len(orig[400])
-        rec["n_points"] = sum(len(c) for c in orig[400])
-        t0 = time.process_time()
-        if len(orig[400]) == 0:
-            rec.update(status="empty", t_merge=0, t_round=0)
-            return rec
-        m, status = merge_glyph(ch, gn, orig, preserve_turns=kind == "latin")
-        t1 = time.process_time()
-        rec.update(t_merge=t1 - t0, merge_status=status, kept=m["kept"], unstable=m["unstable"],
-                   final_err=m["final_err"], notes=[n for n in m["notes"] if n[0] != "xor"])
-        masters = {w: m["contours"][w] for w in WEIGHTS}
-        try:
-            out, records, _ = rounding.round_glyph(masters, CFG)
-            if kind == "latin" and curvature_changes(out[930, 100]) > curvature_changes(orig[930]):
-                alternate, alternate_records, _ = rounding.round_glyph(masters, dict(CFG, only_skew_caps=True))
-                if curvature_changes(alternate[930, 100]) < curvature_changes(out[930, 100]):
-                    out, records = alternate, alternate_records
-            preserve_supported_contours(orig, out, records)
-            rec.update(out=out, records=records, status="ok")
-        except Exception as e:  # noqa
-            rec.update(status="round_error", error=repr(e)[:300], tb=traceback.format_exc()[-800:])
-        rec["t_round"] = time.process_time() - t1
-    except Exception as e:  # noqa
-        rec.update(status="merge_error", error=repr(e)[:300], tb=traceback.format_exc()[-800:])
-    return rec
+    source = {w: glyph_points(font, gn) for w, font in _FONTS.items()}
+    if not source[400]:
+        return dict(ch=ch, gn=gn, kind=kind, status="empty", records=[])
+    preserve_turns = gn not in _HANGUL_GLYPHS
+    t0 = time.process_time()
+    upem = _FONTS[400]["head"].unitsPerEm
+    advances = {w: font["hmtx"][gn][0] for w, font in _FONTS.items()}
+    matches = _SHARP_RASTER.glyph_check(gn, advances, upem, SHARP_WEIGHTS)
+    out, rows, stage, failures, metadata = round_with_safety(
+        source, lambda: merge_glyph(ch, gn, source, preserve_turns=preserve_turns),
+        CFG, upem, preserve_turns, matches,
+    )
+    return dict(ch=ch, gn=gn, kind=kind, status="ok", out=out, records=rows,
+                stage=stage, failures=failures, seconds=time.process_time() - t0, **metadata)
 
 
 def cmd_work(run, budget, procs):
@@ -157,22 +167,10 @@ def cmd_work(run, budget, procs):
     print("done", len(done), "left", len(left) if isinstance(left, list) else left, "wall", round(time.time() - t0, 1))
 
 
-def set_glyph(font, gn, contours):
-    from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
-    from fontTools.ttLib.tables import ttProgram
-    g = Glyph()
-    g.numberOfContours = len(contours)
-    coords, flags, ends = [], [], []
-    for c in contours:
-        for p in c:
-            coords.append((int(round(p[0])), int(round(p[1]))))
-            flags.append(1 if p[2] else 0)
-        ends.append(len(coords) - 1)
-    g.coordinates = GlyphCoordinates(coords)
-    g.flags = bytearray(flags)
-    g.endPtsOfContours = ends
-    g.program = ttProgram.Program()
-    g.program.fromBytecode(b"")
+def set_glyph(font, gn, contours, overlap):
+    from outline_checks import outline_glyph
+
+    g = outline_glyph(contours, overlap)
     font["glyf"][gn] = g
     g.recalcBounds(font["glyf"])
     adv, _ = font["hmtx"][gn]
@@ -186,7 +184,8 @@ def cmd_build(run):
     done = pickle.load(open(f"{d}/work.pkl", "rb"))
     t0 = time.time()
     ds = DesignSpaceDocument()
-    for tag, name, mn, df, mx in (("wght", "Weight", 45, 400, 930), ("ROND", "Roundness", 0, 0, 100)):
+    for tag, name in (("wght", "Weight"), ("ROND", "Roundness")):
+        mn, df, mx = AXIS_LIMITS[tag]
         a = AxisDescriptor()
         a.tag, a.name, a.minimum, a.default, a.maximum = tag, name, mn, df, mx
         ds.addAxis(a)
@@ -197,8 +196,8 @@ def cmd_build(run):
                 if t in f:
                     del f[t]
             for gn, rec in done.items():
-                if rec.get("status") == "ok":
-                    set_glyph(f, gn, rec["out"][(w, rond)])
+                if rec.get("status") == "ok" and not rec.get("source_outline"):
+                    set_glyph(f, gn, rec["out"][w, rond], rec["stage"] != "merged")
             path = f"{d}/master-{w}-{rond}.ttf"
             f.save(path)
             s = SourceDescriptor()
