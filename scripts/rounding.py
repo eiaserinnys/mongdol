@@ -32,9 +32,10 @@ HEAVY = 930
 
 
 def round_glyph(masters, cfg):
-    """masters: {w: contours (TrueType [x,y,on])}. Returns outputs, records."""
     W = sorted(masters)
-    corner_only = cfg.get("corner_only", ())
+    corner_only_weights = cfg.get("corner_only_weights", W)
+    corner_factors = cfg.get("corner_factors", {})
+    open_ends = cfg.get("open_ends", ())
     corner_regions = cfg.get("corner_regions", {})
     overlap = cfg.get("keep_overlaps")
     visible_corners = cfg.get("visible_corners", {})
@@ -79,6 +80,7 @@ def round_glyph(masters, cfg):
     records = []
     slots = corner_slots(ex[W[0]], corner)
     for w in W:
+        corner_only = cfg.get("corner_only", ()) if w in corner_only_weights else ()
         radius_factors = cfg.get("radius_factors", {}) if w in cfg.get("radius_weights", W) else {}
         regular_overlap = overlap and w == 400 and not cfg.get("shallow_caps")
         info, polys, cpolys = A[w]
@@ -174,8 +176,8 @@ def round_glyph(masters, cfg):
                         if all(width):
                             target = ALLO_CORNER_RATIO[w] * min(width) * d["tan_half"] * scale
                             d["e"] = max(d["e"], target)
-            for (ci, _), target in want.items():
-                target["e"] *= radius_factors.get(ci, 1)
+            for (ci, k), target in want.items():
+                target["e"] *= radius_factors.get(ci, 1) * corner_factors.get((w, ci, k), 1)
             source_rows = {key: dict(info[key[0]][key[1]], t=d["t"], Lout=paths[key]["Lout"],
                                      next_k=paths[key]["out_stop"]) for key, d in want.items()}
             ends, moved = stroke_end_measurement(source_rows)
@@ -396,7 +398,9 @@ def round_glyph(masters, cfg):
                     ci, k = key
                     path = paths[key]
                     partner = (ci, path["out_stop"])
-                    if (partner == key or partner not in want or key in caps or partner in caps
+                    if ((w, *key) in open_ends or not corner_factors.get((w, *key), 1)
+                            or not corner_factors.get((w, *partner), 1)
+                            or partner == key or partner not in want or key in caps or partner in caps
                             or not radius_factors.get(ci, 1) or (w == HEAVY and key not in ends)):
                         continue
                     if cfg.get("keep_overlaps") and any(notes[k] in ("hidden", "partly_covered") for k in (key, partner)):
@@ -467,15 +471,16 @@ def round_glyph(masters, cfg):
                     exit_point = contact(arc, row, "out")
                     th = d.get("tan_half", 1) or 1
                     moved_to_end = key in moved and d["kind"] != "end"
+                    open_end = (w, *key) in open_ends
                     records.append(dict(
                         w=w, ci=ci, k=k, slot=slots[key], round_curve=arc is not None, kind="end" if moved_to_end else d["kind"], t=d["t"], ang=row["ang"],
-                        moved_to_end=moved_to_end, stroke_end=key in ends,
+                        moved_to_end=moved_to_end, stroke_end=key in ends and not open_end,
                         convex=row["convex"], e=extent, rt=ALLO_END_RATIO * d["t"] if moved_to_end else d["rt"], tan_half=th,
                         r=cap_radii.get(key, extent / th),
                         Lin=path["Lin"], Lout=path["Lout"], next_k=path["out_stop"],
                         in_corner=(ci, path["in_stop"]) in want,
                         out_corner=(ci, path["out_stop"]) in want,
-                        len_in=row["len_in"], len_out=row["len_out"], note=notes[key], v=row["v"],
+                        len_in=row["len_in"], len_out=row["len_out"], note=notes[key] or ("open end" if open_end else ""), v=row["v"],
                         d1=row["d1"], d2=row["d2"], enter=enter, exit=exit_point,
                         capped=key in caps, skewed=key in skewed,
                     ))

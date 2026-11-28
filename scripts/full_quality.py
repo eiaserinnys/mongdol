@@ -23,6 +23,12 @@ GEOMETRY_LOCS = tuple(dict.fromkeys([*MASTER_LOCATIONS, *MIDPOINTS]))
 STAGES = ("merged", "overlap", "reduced", "corners", "reduced corners", "original", "empty", "composite")
 
 
+
+def ks_hangul():
+    chars = [chr(cp) for cp in range(0xAC00, 0xD7A4) if len(chr(cp).encode("euc-kr")) == 2]
+    assert len(chars) == 2350
+    return chars
+
 def cohorts(source):
     categories = glyph_categories(source)
     codepoints = source.getBestCmap()
@@ -123,6 +129,7 @@ def interpolation_reports(directory):
 def measure_shape(dist, directory, groups, glyphs):
     variable = TTFont(dist / VARIABLE)
     selected = set().union(*map(set, groups.values()))
+    ks_names = groups["KS"]
     with static_instance(variable, 930, 100) as heavy:
         glyph_table = heavy["glyf"]
 
@@ -139,15 +146,21 @@ def measure_shape(dist, directory, groups, glyphs):
             results[name] = read_glyph(directory / path) if path else {"records": []}
         strokes = set().union(*(parts[name] for name in groups["라틴 기본"] + groups["그 밖"]))
         angles, bad_angles, missing, reversals, unjoined = stroke_metrics(results, strokes, heavy)
-    hangul = groups["한글"]
-    short30, short80, ends, moved = corner_metrics(results, hangul, 930)
-    _, thin, _, _ = corner_metrics(results, hangul, 45)
-    _, regular, _, _ = corner_metrics(results, hangul, 400)
+    def hangul_metrics(hangul):
+        short30, short80, ends, moved = corner_metrics(results, hangul, 930)
+        _, thin, _, _ = corner_metrics(results, hangul, 45)
+        _, regular, _, _ = corner_metrics(results, hangul, 400)
+        return dict(short30=short30, short80=short80, thin=thin, regular=regular, ends=ends, moved=moved)
+
+    hangul = hangul_metrics(groups["한글"])
+    ks = hangul_metrics(ks_names)
     _, short_latin_parts, _, _ = corner_metrics(results, set().union(*(parts[name] for name in groups["라틴 기본"])), 930)
     short_latin = sorted(name for name in groups["라틴 기본"] if parts[name].intersection(short_latin_parts))
 
     fill_violations = []
-    max_deviation = 0.0
+    max_deviation = ks_deviation = 0.0
+    ks_set = set(ks_names)
+    acceptance_names = set().union(*(groups[key] for key in ("한글", "라틴 기본", "그 밖")))
     for weight in WEIGHTS:
         with TTFont(directory / f"pret-{weight}.ttf") as source:
             comparisons = {name: FillComparison(glyph_points(source, name), weight) for name in selected}
@@ -159,10 +172,14 @@ def measure_shape(dist, directory, groups, glyphs):
                         except (pathops.PathOpsError, ValueError) as error:
                             fill_violations.append((name, weight, rond, str(error)))
                             continue
-                        max_deviation = max(max_deviation, deviation)
+                        if name in ks_set:
+                            ks_deviation = max(ks_deviation, deviation)
+                        if name in acceptance_names:
+                            max_deviation = max(max_deviation, deviation)
                         if deviation > FILL_TOLERANCE:
                             fill_violations.append((name, weight, rond, deviation))
     variable.close()
-    return dict(short30=short30, short80=short80, thin=thin, regular=regular, ends=ends, moved=moved,
+    ks.update(max_deviation=ks_deviation, fill=[hit for hit in fill_violations if hit[0] in ks_set])
+    return dict(**hangul, ks=ks,
                 short_latin=short_latin, angles=angles, bad_angles=bad_angles, missing_angles=missing,
-                reversals=reversals, unjoined=unjoined, fill=fill_violations, max_deviation=max_deviation)
+                reversals=reversals, unjoined=unjoined, fill=[hit for hit in fill_violations if hit[0] in acceptance_names], max_deviation=max_deviation)

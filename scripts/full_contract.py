@@ -70,6 +70,11 @@ def inspect_files(dist, source, instances):
         try:
             with TTFont(path) as font:
                 font.ensureDecompiled()
+                if path.stem == VARIABLE.removesuffix(".ttf"):
+                    required = {"HVAR"} | ({"MVAR"} if "MVAR" in source else set())
+                    missing = required.difference(font.keys())
+                    if missing:
+                        ots_errors.append((path.name, f"Missing variation tables: {', '.join(sorted(missing))}"))
                 if font.getGlyphOrder() != expected_order:
                     problems.append((path.name, "glyph order"))
                 if cmap_tables(font) != expected_map:

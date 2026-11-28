@@ -82,7 +82,7 @@ def build_variable(source_path, directory):
             design.addSource(master)
 
         start = time.monotonic()
-        variable, _, _ = varLib.build(design, exclude=["HVAR", "STAT"], optimize=False)
+        variable, _, _ = varLib.build(design, exclude=["STAT"], optimize=False)
         elapsed(seconds, "varLib", start)
 
         start = time.monotonic()

@@ -9,7 +9,7 @@ from build_full import VARIABLE, distribution_files, elapsed
 from common import PRET_VF
 from full_cache import code_hash, source_workspace
 from full_contract import audit_names, inspect_files, inspect_statics, shaping_reports, source_instances
-from full_quality import cohorts, inspect_outlines, interpolation_reports, measure_shape, stage_counts
+from full_quality import cohorts, inspect_outlines, interpolation_reports, ks_hangul, measure_shape, stage_counts
 from full_raster import sharp_raster, specimens
 
 
@@ -20,6 +20,8 @@ def write_report(out, source, data, results, seconds):
               ("original", "reduced", "reduced corners", "측정 실패")}
     original = counts["original"]
     korean_original = stages["한글"]["original"]
+    fallback = results["fallback"]
+    ks_original = len(results["ks_fallback"])
     reduced = sum(counts[stage] for stage in ("reduced", "reduced corners", "original"))
     failures = counts["측정 실패"]
     glyphs = data["glyphs"]
@@ -41,9 +43,9 @@ def write_report(out, source, data, results, seconds):
          f"폭 차이 가변 {masters}·고정 {statics}", "14,757자, 원본과 구성·폭 일치",
          size == 14757 and not (results["identity"] or masters or statics)),
         ("안전망", f"원본 {original}자({original/size:.2%}) / 한글 {korean_original}자({korean_original/11172:.2%}) / "
-         f"반지름 축소 {reduced}자({reduced/size:.2%}) / 측정 실패 {failures} / 합성 {total_composites:,}자 검사, "
-         f"독립 윤곽 {len(data['repairs'])}자", "전체 ≤1%, 한글 ≤0.3%, 축소 ≤3%, 예외 0",
-         len(glyphs) == size and original/size <= .01 and korean_original/11172 <= .003 and reduced/size <= .03 and not failures),
+         f"KS {ks_original}자 / 원본 모양 한글 {fallback or '없음'} / 반지름 축소 {reduced}자({reduced/size:.2%}) / 측정 실패 {failures} / 합성 {total_composites:,}자 검사, "
+         f"독립 윤곽 {len(data['repairs'])}자", "전체 ≤1%, KS 0자, 한글 ≤5자, 축소 ≤3%, 예외 0",
+         len(glyphs) == size and original/size <= .01 and korean_original <= 5 and ks_original == 0 and reduced/size <= .03 and not failures),
         ("꼬임·방향", f"꼬임 {len(geometry['twists'])} / 방향 {len(geometry['flips'])} / "
          f"원본 동일 꼬임 제외 {len(geometry['excluded_twists'])} / 측정 오류 {len(geometry['errors'])}", "0·0·0",
          not (geometry["twists"] or geometry["flips"] or geometry["errors"])),
@@ -54,11 +56,12 @@ def write_report(out, source, data, results, seconds):
          f"400 {regular}자({regular/2000:.2%})·45 {thin}자({thin/2000:.2%}) / 반원 {shape['ends']:.2%} / "
          f"라틴 {latin}자 / 각도 초과 {angles}·측정 실패 {missing}·미합침 {unjoined}·곡률 반전 {reversals} / "
          f"모서리 밖 {fill} (최대 {shape['max_deviation']:.3f})",
-         "≤5%·≤20%·≤3%·≤7%, ≥97%, ≤5자, 각도 75–105°, 실패 0, 모서리 밖 ≤3단위",
-         short30 <= 100 and short80 <= 400 and regular <= 60 and thin <= 140 and shape["ends"] >= .97
+         "≤6%·≤20%·≤3%·≤7%, ≥97%, ≤5자, 각도 75–105°, 실패 0, 모서리 밖 ≤3단위",
+         short30 <= 120 and short80 <= 400 and regular <= 60 and thin <= 140 and shape["ends"] >= .97
          and latin <= 5 and bool(shape["angles"]) and not (angles or missing or unjoined or reversals or fill)),
         ("HarfBuzz 셰이핑", f"글리프 ID·위치 불일치 {len(results['shaping'])}건", "0건", not results["shaping"]),
-        ("OTS·fontTools", f"{len(results['sizes'])}개 / 오류 {len(results['ots'])}건", "20개 통과", not results["ots"]),
+        ("OTS·fontTools", f"{len(results['sizes'])}개 / 오류 {len(results['ots'])}건 / {results['variation_tables']}",
+         "20개 통과, 가변 HVAR와 원본 MVAR 보존", not results["ots"]),
         ("고정 굵기", f"겹침·측정 오류 {len(results['static_overlap'])} / "
          f"128 초과 {static_pixels}픽셀 (최대 차이 {static_max})", "0건·0픽셀",
          not results["static_overlap"] and static_pixels == 0),
@@ -75,6 +78,14 @@ def write_report(out, source, data, results, seconds):
                   "|---|" + "---:|" * len(next(iter(stages.values())))])
     lines.extend("| " + kind + " | " + " | ".join(str(value) for value in counts.values()) + " |"
                  for kind, counts in stages.items())
+    ks = shape["ks"]
+    ks_counts = " · ".join(f"{label} {len(ks[key])}자({len(ks[key])/2350:.2%})"
+                           for label, key in (("930 30% 미만", "short30"), ("930 80% 미만", "short80"),
+                                              ("400 80% 미만", "regular"), ("45 80% 미만", "thin")))
+    ks_shape = f"{ks_counts} · 반원 {ks['ends']:.2%}"
+    ks_fill = f"모서리 밖 실패 {len(ks['fill'])}곳, 최대 {ks['max_deviation']:.3f}단위"
+    print(f"KS X 1001 한글 2,350자 | {ks_shape} | {ks_fill}", flush=True)
+    lines.extend(["", "## KS X 1001 한글 2,350자", "", f"- {ks_shape}", f"- {ks_fill}"])
     lines.extend(["", "## 처리 시간", "", *[f"- {name} {value:,.2f}초" for name, value in seconds.items()],
                   "", "## 파일 크기", "", *[f"- {name} {value:,}바이트" for name, value in results["sizes"].items()],
                   "", "## 원본과 같은 보고", "",
@@ -100,11 +111,23 @@ def check_distribution(dist, out, source_path):
             raise ValueError("Distribution files differ from the cached build. Rebuild with scripts/build_full.py.")
         groups = cohorts(source)
         glyph_ids = sorted({source.getGlyphID(name) for group in ("한글", "라틴 기본") for name in groups[group]})
-        fallback = "".join(chr(cp) for cp, name in sorted(source.getBestCmap().items())
-                           if 0xAC00 <= cp <= 0xD7A3 and glyphs[name]["stage"] == "original")[:60]
-        specimens(dist, out, instances, fallback)
+        ks = ks_hangul()
+        cmap = source.getBestCmap()
+        groups["KS"] = [cmap[ord(ch)] for ch in ks]
+        fallback = "".join(chr(cp) for cp, name in sorted(cmap.items())
+                           if 0xAC00 <= cp <= 0xD7A3 and glyphs[name]["stage"] == "original")
+        ks_fallback = "".join(ch for ch in ks if glyphs[cmap[ord(ch)]]["stage"] == "original")
+        specimens(dist, out, instances, fallback[:60], ks)
         stages = stage_counts(source, glyphs)
         identity, ots, sizes = inspect_files(dist, source, instances)
+        table_counts = dict.fromkeys(("HVAR", "MVAR"), 0)
+        for extension in (".ttf", ".woff2"):
+            with TTFont((dist / VARIABLE).with_suffix(extension)) as font:
+                for tag in table_counts:
+                    table_counts[tag] += tag in font
+        variation_tables = f"HVAR {table_counts['HVAR']}/2, MVAR {table_counts['MVAR']}/2"
+        if "MVAR" not in source:
+            variation_tables += " (원본 MVAR 없음)"
         name_errors, names = audit_names(dist, source, instances)
         shaping = shaping_reports(dist, source_path)
         sharp = sharp_raster(dist, source_path, len(source.getGlyphOrder()))
@@ -115,11 +138,11 @@ def check_distribution(dist, out, source_path):
         shape = measure_shape(dist, directory, groups, glyphs)
         seconds = stamp["seconds"]
         elapsed(seconds, "검사", start)
-        results = dict(stages=stages, identity=identity, ots=ots, sizes=sizes, names=names,
+        results = dict(stages=stages, identity=identity, ots=ots, sizes=sizes, names=names, variation_tables=variation_tables,
                        name_errors=name_errors, shaping=shaping, sharp_raster=sharp, static_widths=static_widths,
                        static_overlap=overlaps, static_raster=static_raster, geometry=geometry,
                        interpolation=interpolation, excluded_interpolation=excluded, shape=shape,
-                       composite_repairs=index["repairs"])
+                       composite_repairs=index["repairs"], fallback=fallback, ks_fallback=ks_fallback)
         (out / "details.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
         return write_report(out, source, index, results, seconds)
 

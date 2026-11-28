@@ -109,39 +109,38 @@ def sheet(path, title, rows):
     image.save(path)
 
 
-def latin_specimen(variable, path):
-    latin = "".join(chr(cp) for cp in range(0x21, 0x7F))
-    chunks = [latin[i:i + 32] for i in range(0, len(latin), 32)]
-    weights = (400, 930)
-    pairs = [(sample_font(PRET_VF, 30, [w]), sample_font(variable, 30, [w, 100])) for w in weights]
+def comparison_sheet(variable, path, title, chunks, weights, size):
+    pairs = [(sample_font(PRET_VF, size, [w]), sample_font(variable, size, [w, 100])) for w in weights]
     pad, gutter = 22, 35
     column = int(max(font.getlength(row) for pair in pairs for font in pair for row in chunks)) + 12
-    image = Image.new("L", (2 * (pad + column) + gutter, 430), 255)
+    line_height = size + 10
+    block_height = 58 + line_height * len(chunks)
+    image = Image.new("L", (2 * (pad + column) + gutter, 63 + block_height * len(weights)), 255)
     draw = ImageDraw.Draw(image)
-    draw.text((pad, 13), "기본 라틴 · 숫자 · 기호", fill=20, font=sample_font(PRET_VF, 26))
+    draw.text((pad, 13), title, fill=20, font=sample_font(PRET_VF, 26))
     labels = sample_font(PRET_VF, 19)
     for i, (weight, pair) in enumerate(zip(weights, pairs, strict=True)):
-        top = 63 + 178 * i
+        top = 63 + block_height * i
         for j, (label, font) in enumerate(zip(("Pretendard", "Mongdol"), pair, strict=True)):
             x = pad + j * (column + gutter)
             draw.text((x, top), f"{label} {weight}", fill=75, font=labels)
             draw.line((x, top + 32, x + column, top + 32), fill=221)
             for k, chunk in enumerate(chunks):
-                draw.text((x, top + 60 + k * 40), chunk, fill=12, font=font, anchor="ls")
+                draw.text((x, top + 34 + (k + 1) * line_height), chunk, fill=12, font=font, anchor="ls")
     image.save(path)
 
 
-def specimens(dist, out, instances, fallback):
+def specimens(dist, out, instances, fallback, ks):
     variable = dist / VARIABLE
-    ks = [chr(cp) for cp in range(0xAC00, 0xD7A4) if len(chr(cp).encode("euc-kr")) == 2]
-    assert len(ks) == 2350
     heavy = sample_font(variable, 34, [930, 100])
     page_size = 480
     for i, start in enumerate(range(0, len(ks), page_size), 1):
         page = ks[start:start + page_size]
         grid(out / f"ks2350-{i}.png", f"KS X 1001 한글  ·  {start + 1}–{start + len(page)} / 2350", page, heavy)
 
-    latin_specimen(variable, out / "latin.png")
+    latin = "".join(chr(cp) for cp in range(0x21, 0x7F))
+    comparison_sheet(variable, out / "latin.png", "기본 라틴 · 숫자 · 기호",
+                     [latin[i:i + 32] for i in range(0, len(latin), 32)], (400, 930), 30)
 
     sheet(out / "axes.png", "굵기 × 둥글기", [
         (f"{style} {weight:g} · {rond}", MIXED, sample_font(variable, 32, [weight, rond]))
@@ -152,6 +151,10 @@ def specimens(dist, out, instances, fallback):
         (f"930 · {rond}", chars, sample_font(variable, 32, [930, rond]))
         for chars in chunks for rond in (0, 100)
     ])
+    previous_fallback = "꾹꾼꿀꿈꿇꿉꿋꿍꿎끎끌끓꿏꿓뀽뀾끃쭎쭠쭡쯀쯅쯐"
+    comparison_sheet(variable, out / "fixed23.png", "첫 빌드에서 원본 모양이던 한글 23자",
+                     [previous_fallback[:12], previous_fallback[12:]], (930, 400, 45), 46)
+
     sheet(out / "statics.png", "고정 굵기 아홉 벌", [
         (f"{style} {weight:g}", MIXED, sample_font(dist / f"Mongdol-{style}.ttf", 32))
         for style, weight in instances

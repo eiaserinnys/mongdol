@@ -60,3 +60,7 @@ def stroke_details(outlines, records):
             if has_curvature_reversal(curve):
                 reversals.append((ci, k))
     return angles, reversals, unjoined
+
+
+def invalid_stroke_ends(angles, unjoined):
+    return {(ci, k) for ci, k, angle in angles if angle is None or not 75 <= angle <= 105} | set(unjoined)

@@ -12,7 +12,7 @@ from fontTools.varLib.models import VariationModel, normalizeLocation
 from common import AXIS_LIMITS, RONDS, WEIGHTS
 from fill_shape import FILL_TOLERANCE
 from measure_helpers import outside_distance, sarea, self_intersects
-from stroke_checks import stroke_details
+from stroke_checks import invalid_stroke_ends, stroke_details
 
 MIDPOINTS = ((200, 100), (650, 100), (400, 50), (650, 50), (200, 50), (930, 75), (45, 25))
 MASTER_LOCATIONS = [(w, r) for w in WEIGHTS for r in RONDS]
@@ -140,7 +140,10 @@ def outline_failures(source, rounded, records, upem, preserve_turns, sharp_match
                 fail("shape outside corner regions", responsible or changed or indices)
 
     if preserve_turns:
-        _, reversals, _ = stroke_details(outlines[930, 100], records)
+        angles, reversals, unjoined = stroke_details(outlines[930, 100], records)
+        invalid_ends = invalid_stroke_ends(angles, unjoined)
+        if invalid_ends:
+            fail("stroke end contacts", {ci for ci, _ in invalid_ends})
         if reversals:
             fail("curve reversals", {ci for ci, _ in reversals})
     return failures
