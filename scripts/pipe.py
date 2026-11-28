@@ -177,6 +177,44 @@ def set_glyph(font, gn, contours, overlap):
     font["hmtx"][gn] = (adv, g.xMin if contours else 0)
 
 
+def repair_composites(run, masters, results):
+    from fill_shape import FILL_TOLERANCE, FillComparison
+    from pathops import PathOpsError
+
+    glyphs = masters[400, 0]["glyf"]
+    composites = sorted(
+        (name for name in glyphs.keys() if glyphs[name].isComposite()),
+        key=lambda name: glyphs[name].getCompositeMaxpValues(glyphs).maxComponentDepth,
+    )
+    if not composites:
+        return
+    _init(run)
+    chars = {name: chr(cp) for cp, name in _FONTS[400].getBestCmap().items()}
+
+    def needs_own_outline(name):
+        for weight in WEIGHTS:
+            source = glyph_points(_FONTS[weight], name)
+            if not source:
+                continue
+            comparison = FillComparison(source, weight)
+            for rond in RONDS:
+                if rond and comparison.deviation(glyph_points(masters[weight, rond], name))[1] > FILL_TOLERANCE:
+                    return True
+        return False
+
+    for name in composites:
+        try:
+            needs_repair = needs_own_outline(name)
+        except PathOpsError:
+            needs_repair = True
+        if needs_repair:
+            record = _one((chars.get(name, ""), name, "component"))
+            if record["status"] == "ok":
+                results[name] = record
+                for loc, font in masters.items():
+                    set_glyph(font, name, record["out"][loc], record["stage"] != "merged")
+
+
 def cmd_build(run):
     from fontTools import varLib
     from fontTools.designspaceLib import AxisDescriptor, DesignSpaceDocument, SourceDescriptor
@@ -189,21 +227,24 @@ def cmd_build(run):
         a = AxisDescriptor()
         a.tag, a.name, a.minimum, a.default, a.maximum = tag, name, mn, df, mx
         ds.addAxis(a)
-    for w in WEIGHTS:
-        for rond in RONDS:
-            f = TTFont(f"{d}/pret-{w}.ttf")
-            for t in ("STAT", "GPOS", "GSUB", "GDEF", "hdmx", "LTSH", "VDMX", "kern"):
-                if t in f:
-                    del f[t]
-            for gn, rec in done.items():
-                if rec.get("status") == "ok":
-                    set_glyph(f, gn, rec["out"][w, rond], rec["stage"] != "merged")
-            path = f"{d}/master-{w}-{rond}.ttf"
-            f.save(path)
-            s = SourceDescriptor()
-            s.path = path
-            s.location = {"Weight": w, "Roundness": rond}
-            ds.addSource(s)
+    masters = {(w, rond): TTFont(f"{d}/pret-{w}.ttf") for w in WEIGHTS for rond in RONDS}
+    for (w, rond), font in masters.items():
+        for table in ("STAT", "GPOS", "GSUB", "GDEF", "hdmx", "LTSH", "VDMX", "kern"):
+            if table in font:
+                del font[table]
+        for gn, rec in done.items():
+            if rec.get("status") == "ok":
+                set_glyph(font, gn, rec["out"][w, rond], rec["stage"] != "merged")
+
+    repair_composites(run, masters, done)
+    for (w, rond), font in masters.items():
+        path = f"{d}/master-{w}-{rond}.ttf"
+        font.save(path)
+        font.close()
+        source = SourceDescriptor()
+        source.path = path
+        source.location = {"Weight": w, "Roundness": rond}
+        ds.addSource(source)
     ds.write(f"{d}/build.designspace")
     t1 = time.time()
     vf, _, _ = varLib.build(ds)
@@ -211,6 +252,7 @@ def cmd_build(run):
     vf.save(f"{d}/Test-VF.ttf")
     t2 = time.time()
     print("build masters sec", round(t1 - t0, 1), "varLib sec", round(t2 - t1, 1), "size", os.path.getsize(f"{d}/Test-VF.ttf"))
+    return done
 
 
 if __name__ == "__main__":

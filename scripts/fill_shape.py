@@ -210,7 +210,7 @@ class FillComparison:
         if actual == self.path:
             return 0.0, 0.0
 
-        def measure(positive, negative, edges, mask, opposite=None):
+        def measure(positive, negative, edges, mask):
             difference = pathops.op(positive, negative, pathops.PathOp.DIFFERENCE)
             if not difference or not difference.area:
                 return 0.0
@@ -221,8 +221,6 @@ class FillComparison:
             for start in range(0, len(points), 128):
                 samples = points[start:start + 128]
                 squared = distances(samples, edges)
-                if opposite is not None:
-                    squared = np.maximum(squared, distances(samples, opposite))
                 for index in np.argsort(squared)[::-1]:
                     distance = float(squared[index])
                     if distance <= maximum:
@@ -233,7 +231,7 @@ class FillComparison:
             return math.sqrt(maximum)
 
         outside = measure(actual, self.path, self.edges, False)
-        missing = measure(self.path, actual, boundary_edges(actual), True, self.edges)
+        missing = measure(self.path, actual, boundary_edges(actual), True)
         return outside, max(outside, missing)
 
     def in_corner(self, point):

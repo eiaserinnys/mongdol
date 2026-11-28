@@ -1,7 +1,6 @@
 import argparse
 import json
 import math
-import pickle
 import random
 import tempfile
 import unicodedata
@@ -301,12 +300,10 @@ def main():
         directory, cohorts, others = select(run)
         pipe.cmd_prep(run)
         pipe.cmd_work(run, math.inf, 2)
-        with (directory / "work.pkl").open("rb") as data:
-            results = pickle.load(data)
+        results = pipe.cmd_build(run)
         errors = [r for r in results.values() if r["status"] not in ("ok", "empty")]
         if errors:
             raise RuntimeError(f"{len(errors)} glyph builds failed: {errors[:8]}")
-        pipe.cmd_build(run)
         return 0 if report(args.out, directory, cohorts, others, results) else 1
 
 

@@ -31,9 +31,15 @@ def stroke_details(outlines, records):
     def contact(row, incoming):
         if not row.get("round_curve"):
             return row["enter" if incoming else "exit"]
-        a, b = points(row)[:2] if incoming else points(row)[-2:]
-        direction = unit(b[0] - a[0], b[1] - a[1])
-        return (a if incoming else b)[:2], direction
+        contour = outlines[row["ci"]]
+        start, end = row["slot"]
+        index, step = (start, -1) if incoming else (end - 1, 1)
+        point = contour[index][:2]
+        for offset in range(1, len(contour)):
+            neighbour = contour[(index + step * offset) % len(contour)][:2]
+            if neighbour != point:
+                return point, unit(*((b - a) * step for a, b in zip(point, neighbour)))
+        return point, (0.0, 0.0)
 
     joined = {(ci, row["next_k"]) for (ci, _), row in rows.items() if row["stroke_end"] and row["capped"]}
     for (ci, k), row in rows.items():

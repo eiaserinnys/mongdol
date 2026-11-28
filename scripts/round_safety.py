@@ -51,8 +51,8 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
         return outlines, records, set().union(*failures.values())
 
     def rounded(masters, options):
-        visible = {w: comparisons[w].visible_corner for w in WEIGHTS} if len(masters[400]) > 1 else {}
-        out, records, _ = round_glyph(masters, dict(options, visible_corners=visible))
+        visible = {w: comparisons[w].visible_corner for w in WEIGHTS} if preserve_turns and len(masters[400]) > 1 else {}
+        out, records, _ = round_glyph(masters, dict(options, visible_corners=visible, shallow_caps=preserve_turns))
         return out, records
 
     metadata = {}

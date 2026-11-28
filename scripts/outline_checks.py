@@ -2,6 +2,7 @@ from contextlib import ExitStack
 from itertools import accumulate
 
 import numpy as np
+from pathops import PathOpsError
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.tables import ttProgram
 from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates, flagOverlapSimple
@@ -123,7 +124,17 @@ def outline_failures(source, rounded, records, upem, preserve_turns, sharp_match
                 fail("outside source", fail_indices or indices)
             if deviation > FILL_TOLERANCE:
                 changed = {i for i in indices if contours[i] != sharp[i]}
-                fail("shape outside corner regions", changed or indices)
+                responsible = set()
+                if not failures.get("sharp raster"):
+                    for i in changed:
+                        with_sharp = contours[:i] + [sharp[i]] + contours[i + 1:]
+                        try:
+                            _, restored_deviation = comparison.deviation(with_sharp)
+                        except PathOpsError:
+                            continue
+                        if restored_deviation < deviation - 0.25:
+                            responsible.add(i)
+                fail("shape outside corner regions", responsible or changed or indices)
 
     if preserve_turns:
         _, reversals, _ = stroke_details(outlines[930, 100], records)

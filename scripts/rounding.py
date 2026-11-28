@@ -431,10 +431,11 @@ def round_glyph(masters, cfg):
                         if after else paths[partner]["Lout"] * 0.98,
                     )
                     width = min(first["t"], second["t"])
-                    if oblique:
+                    shallow = oblique and cfg.get("shallow_caps", False)
+                    if shallow:
                         limits = tuple(min(limit, 1.2 * width) for limit in limits)
                     cap = cap_contacts(lambda e: walk(key, e, "in"), lambda e: walk(partner, e, "out"),
-                                       limits, width, polys, refine_contacts=w == HEAVY, shallow=oblique)
+                                       limits, width, polys, refine_contacts=w == HEAVY, shallow=shallow)
                     if cap is None:
                         continue
                     pts, incoming, outgoing, (a, b) = cap
