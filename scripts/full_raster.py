@@ -93,8 +93,8 @@ def grid(path, title, characters, font):
     image.save(path)
 
 
-def sheet(path, title, rows):
-    pad, line_height = 20, 54
+def sheet(path, title, rows, line_height=54):
+    pad = 20
     labels = sample_font(PRET_VF, 18)
     label_width = int(max(labels.getlength(label) for label, _, _ in rows)) + 24
     text_width = int(max(font.getlength(content) for _, content, font in rows)) + 35
@@ -104,8 +104,8 @@ def sheet(path, title, rows):
     for i, (label, content, font) in enumerate(rows):
         y = 60 + line_height * i
         draw.line((pad, y, image.width - pad, y), fill=221)
-        draw.text((pad, y + 44), label, fill=75, font=labels, anchor="ls")
-        draw.text((pad + label_width, y + 44), content, fill=12, font=font, anchor="ls")
+        draw.text((pad, y + line_height - 10), label, fill=75, font=labels, anchor="ls")
+        draw.text((pad + label_width, y + line_height - 10), content, fill=12, font=font, anchor="ls")
     image.save(path)
 
 
@@ -154,6 +154,14 @@ def specimens(dist, out, instances, fallback, ks):
     previous_fallback = "꾹꾼꿀꿈꿇꿉꿋꿍꿎끎끌끓꿏꿓뀽뀾끃쭎쭠쭡쯀쯅쯐"
     comparison_sheet(variable, out / "fixed23.png", "첫 빌드에서 원본 모양이던 한글 23자",
                      [previous_fallback[:12], previous_fallback[12:]], (930, 400, 45), 46)
+
+    apex = "웃 굿 꿋 긋 듯 숫 스 수 소 쓰 사 시 서 것 맛 있 었 했 갔".split()
+    sheet(out / "apex.png", "겹친 획의 꼭대기", [
+        (label, " ".join(apex[start:start + 7]), sample_font(path, 122, axes))
+        for label, path, axes in (("Pretendard 930", PRET_VF, [930]), *(
+            (f"Mongdol {w}", variable, [w, 100]) for w in (930, 700, 400)))
+        for start in range(0, len(apex), 7)
+    ], line_height=150)
 
     sheet(out / "statics.png", "고정 굵기 아홉 벌", [
         (f"{style} {weight:g}", MIXED, sample_font(dist / f"Mongdol-{style}.ttf", 32))

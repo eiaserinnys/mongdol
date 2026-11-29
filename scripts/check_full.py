@@ -9,7 +9,7 @@ from build_full import VARIABLE, distribution_files, elapsed
 from common import PRET_VF
 from full_cache import code_hash, source_workspace
 from full_contract import audit_names, inspect_files, inspect_statics, shaping_reports, source_instances
-from full_quality import cohorts, inspect_outlines, interpolation_reports, ks_hangul, measure_shape, stage_counts
+from full_quality import cohorts, hangul_apex_reports, inspect_outlines, interpolation_reports, ks_hangul, measure_shape, stage_counts
 from full_raster import sharp_raster, specimens
 
 
@@ -38,6 +38,8 @@ def write_report(out, source, data, results, seconds):
     missing = len(shape["missing_angles"])
     reversals, unjoined, fill = (len(shape[k]) for k in ("reversals", "unjoined", "fill"))
     total_composites = sum(source["glyf"][name].isComposite() for name in source.getGlyphOrder())
+    apex = results["apex"]
+    ks_apex = len(set(ks_hangul()).intersection(apex))
     rows = [
         ("글리프·cmap·advance", f"{size:,}자 / cmap {len(source.getBestCmap()):,} / 구성 차이 {len(results['identity'])} / "
          f"폭 차이 가변 {masters}·고정 {statics}", "14,757자, 원본과 구성·폭 일치",
@@ -68,6 +70,8 @@ def write_report(out, source, data, results, seconds):
         ("이름 표", f"오류 {len(results['name_errors'])}건", "0건", not results["name_errors"]),
         ("파일 크기·처리 시간", f"{len(results['sizes'])}개, {sum(results['sizes'].values()):,}바이트 / "
          f"{sum(seconds.values()):,.2f}초", "한도 없음", True),
+        ("합친 한글 윤곽의 직각", f"KS {ks_apex}자 / 전체 {len(apex)}자({len(apex)/11172:.2%})",
+         "KS 0자, 전체 ≤1%", ks_apex == 0 and len(apex) <= 111),
     ]
     lines = ["| 기준 | 값 | 한도 | 판정 |", "|---|---|---|---|"]
     for i, (criterion, actual, limit, passed) in enumerate(rows, 1):
@@ -86,6 +90,13 @@ def write_report(out, source, data, results, seconds):
     ks_fill = f"모서리 밖 실패 {len(ks['fill'])}곳, 최대 {ks['max_deviation']:.3f}단위"
     print(f"KS X 1001 한글 2,350자 | {ks_shape} | {ks_fill}", flush=True)
     lines.extend(["", "## KS X 1001 한글 2,350자", "", f"- {ks_shape}", f"- {ks_fill}"])
+    if apex:
+        lines.extend(["", "## 합친 윤곽에서 날카로운 꼭짓점이 있는 한글", ""])
+        for ch, weights in sorted(apex.items())[:200]:
+            findings = " · ".join(f"{weight} {points}" for weight, points in weights.items())
+            line = f"- {ch} {findings}"
+            print(line, flush=True)
+            lines.append(line)
     lines.extend(["", "## 처리 시간", "", *[f"- {name} {value:,.2f}초" for name, value in seconds.items()],
                   "", "## 파일 크기", "", *[f"- {name} {value:,}바이트" for name, value in results["sizes"].items()],
                   "", "## 원본과 같은 보고", "",
@@ -136,13 +147,14 @@ def check_distribution(dist, out, source_path):
         geometry = inspect_outlines(dist, directory, source_path, fallback_names)
         interpolation, excluded = interpolation_reports(directory)
         shape = measure_shape(dist, directory, groups, glyphs)
+        apex = hangul_apex_reports(dist, source)
         seconds = stamp["seconds"]
         elapsed(seconds, "검사", start)
         results = dict(stages=stages, identity=identity, ots=ots, sizes=sizes, names=names, variation_tables=variation_tables,
                        name_errors=name_errors, shaping=shaping, sharp_raster=sharp, static_widths=static_widths,
                        static_overlap=overlaps, static_raster=static_raster, geometry=geometry,
                        interpolation=interpolation, excluded_interpolation=excluded, shape=shape,
-                       composite_repairs=index["repairs"], fallback=fallback, ks_fallback=ks_fallback)
+                       composite_repairs=index["repairs"], fallback=fallback, ks_fallback=ks_fallback, apex=apex)
         (out / "details.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
         return write_report(out, source, index, results, seconds)
 

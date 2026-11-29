@@ -12,7 +12,7 @@ from common import ROOT, WEIGHTS
 
 LAYOUT_TABLES = ("GSUB", "GPOS", "GDEF")
 ROUNDING_FILES = (
-    "common", "compat", "fill_shape", "full_cache", "geom", "measure_helpers",
+    "apex", "common", "compat", "fill_shape", "full_cache", "geom", "measure_helpers",
     "merge_fn", "merge_topology", "outline_checks", "pipe", "render", "retraces",
     "round_geometry", "round_safety", "rounding", "stroke_checks", "stroke_ends", "union",
 )

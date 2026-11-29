@@ -9,6 +9,7 @@ from fontTools.varLib import interpolatable
 from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont
 from fontTools.varLib.models import normalizeLocation
 
+from apex import sharp_vertices
 from build_full import VARIABLE
 from common import WEIGHTS
 from fill_shape import FILL_TOLERANCE, FillComparison
@@ -183,3 +184,18 @@ def measure_shape(dist, directory, groups, glyphs):
     return dict(**hangul, ks=ks,
                 short_latin=short_latin, angles=angles, bad_angles=bad_angles, missing_angles=missing,
                 reversals=reversals, unjoined=unjoined, fill=[hit for hit in fill_violations if hit[0] in acceptance_names], max_deviation=max_deviation)
+
+
+def hangul_apex_reports(dist, source):
+    cmap = source.getBestCmap()
+    hangul = {chr(cp): cmap[cp] for cp in range(0xAC00, 0xD7A4)}
+    reports = {}
+    with TTFont(dist / VARIABLE) as variable:
+        for w in (930, 700, 400):
+            with static_instance(variable, w, 100) as font:
+                for ch, name in hangul.items():
+                    hits = sharp_vertices(glyph_points(font, name))
+                    if hits:
+                        reports.setdefault(ch, {})[w] = hits
+            print(f"합친 한글 윤곽 검사 wght {w}", flush=True)
+    return reports

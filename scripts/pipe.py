@@ -18,11 +18,11 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-from common import AXIS_LIMITS, PRET_VF, WEIGHTS, RONDS, WORK
+from common import AXIS_LIMITS, MIN_CORNER_ANGLE, PRET_VF, WEIGHTS, RONDS, WORK
 
 V9_47 = "닭뷁쀍쌈쐐굵욺값쳇짧시삶꿻다람쥐헌바퀴에타고파한글둥근폰트몸꽃잎밟넋앉않읊핥왜외의흙볶됐뀄훑묶"
 LATIN_EXTRA = "ÀÉÑÖÜßàéñöüçÇæÆøØœŒŁłđĐðÐþÞħıŋ€£¥©®°±×÷¶§•…–—‘’“”«»¿¡"
-CFG = dict(mode="v7", source="merged", min_angle=30, square=True, r50=0.70, share="prop2",
+CFG = dict(mode="v7", source="merged", min_angle=MIN_CORNER_ANGLE, square=True, r50=0.70, share="prop2",
            junction=True, vis_inside_only=True, end_edge_t=True, ronds=RONDS)
 
 

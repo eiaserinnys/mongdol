@@ -2,6 +2,7 @@ import math
 
 import pathops
 
+from apex import measure_coverage, round_exposed, sharp_count
 from common import RONDS, WEIGHTS
 from fill_shape import FillComparison
 from measure_helpers import outside_distance, self_intersects
@@ -50,11 +51,32 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
                                         stage != "merged", comparisons, witnesses)
             if witnesses:
                 metadata["fill_witnesses"][stage] = witnesses
+            if not failures and not preserve_turns:
+                best = outlines, records
+                remaining = sharp_count(outlines)
+                if remaining:
+                    for scale in (.68, .42, .2):
+                        adjusted, updated = round_exposed(outlines, records, scale)
+                        if adjusted is outlines:
+                            break
+                        adjusted, updated = round_exposed(adjusted, updated, scale)
+                        count = sharp_count(adjusted)
+                        if count < remaining and not outline_failures(
+                            source, adjusted, updated, upem, preserve_turns, sharp_matches,
+                            stage != "merged", comparisons, [],
+                        ):
+                            remaining = count
+                            best = adjusted, updated
+                            if not remaining:
+                                break
+                outlines, records = best
         except Exception as error:
             history[stage] = {repr(error): list(range(count))}
             return None, [], set(range(count))
         if failures:
             history[stage] = {reason: sorted(indices) for reason, indices in failures.items()}
+        if not failures and not preserve_turns:
+            records = measure_coverage(outlines, records)
         return outlines, records, set().union(*failures.values())
 
     def rounded(masters, options):
