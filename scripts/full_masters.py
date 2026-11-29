@@ -22,8 +22,7 @@ def origin(font, name):
     return getattr(glyph, "xMin", 0) - lsb
 
 
-def set_outline(font, name, location, record):
-    left = origin(font, name)
+def set_outline(font, name, location, record, left):
     pipe.set_glyph(font, name, record["out"][location], record["stage"] != "merged")
     update_lsb(font, name, left)
 
@@ -46,7 +45,7 @@ def write_masters(directory, paths):
             for name, path in paths.items():
                 record = read_glyph(path)
                 if record["status"] == "ok" and not record.get("source_outline"):
-                    set_outline(font, name, (weight, rond), record)
+                    set_outline(font, name, (weight, rond), record, origin(font, name))
             font.save(master_path(directory, weight, rond))
 
 
@@ -89,7 +88,7 @@ def repair_composites(source_path, directory, composites, paths):
                 weight, _ = loc
                 left = origin(originals[weight], name)
                 if repair and record["status"] == "ok":
-                    set_outline(master, name, loc, record)
+                    set_outline(master, name, loc, record, left)
                 else:
                     update_lsb(master, name, left)
         for loc, master in masters.items():
