@@ -1,0 +1,53 @@
+name: Deploy Pages
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'scripts/build_site.py'
+      - '.github/workflows/pages.yml'
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      FONT_FILES: >-
+        MongdolVariable.ttf MongdolVariable.woff2
+        Mongdol-Thin.woff2 Mongdol-ExtraLight.woff2 Mongdol-Light.woff2
+        Mongdol-Regular.woff2 Mongdol-Medium.woff2 Mongdol-SemiBold.woff2
+        Mongdol-Bold.woff2 Mongdol-ExtraBold.woff2 Mongdol-Black.woff2
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: pip install fonttools==4.69.1 brotli==1.2.1
+      - name: Download latest release fonts
+        run: |
+          mkdir -p dist
+          for file in $FONT_FILES; do
+            gh release download --repo "$GITHUB_REPOSITORY" --pattern "$file" --dir dist
+          done
+      - run: python scripts/build_site.py --dist dist --out _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="뾰족함과 둥글음 사이를 오가는 글꼴, 몽돌.">
+  <meta property="og:title" content="몽돌 — 뾰족함과 둥글음 사이">
+  <meta property="og:description" content="둥글기를 움직여 보는 가변 글꼴">
+  <meta property="og:image" content="https://mongdol.eiaserinnys.me/specimen.png">
+  <title>몽돌 — 뾰족함과 둥글음 사이</title>
+  <link rel="preload" href="fonts/Mongdol-subset.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="header wrap">
+    <a class="brand" href="#top" aria-label="몽돌 처음으로"><span class="brand-mark" aria-hidden="true"></span><span>몽돌</span></a>
+    <nav aria-label="주요 메뉴"><a href="#weights">굵기</a><a href="#glyphs">글자판</a><a href="#use">쓰기</a></nav>
+    <a class="header-link" href="https://github.com/eiaserinnys/mongdol">GitHub ↗</a>
+  </header>
+  <main id="top">
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-intro"><p class="eyebrow" id="contrast-probe">MONGDOL TYPEFACE / 01</p><h1 id="hero-title">뾰족함과 둥글음 사이</h1><p>한 글꼴, 여러 표정.</p></div>
+      <div class="hero-stage">
+        <textarea id="hero-text" class="hero-text" rows="1" maxlength="32" spellcheck="false" aria-label="직접 글자 써보기">몽돌</textarea>
+        <div class="font-status" aria-live="polite"><span id="font-loading" hidden>글꼴 불러오는 중…</span><span id="font-error" hidden>글꼴을 불러오지 못했어요. <button id="retry-font" type="button">다시 시도</button></span></div>
+      </div>
+      <div class="hero-bottom">
+        <div class="controls">
+          <div class="control"><div class="control-label"><label for="roundness">둥글기 <span>ROND</span></label><output id="round-value" for="roundness">100</output></div><input id="roundness" type="range" min="0" max="100" value="100"><div class="range-ends"><span>뾰족</span><span>둥글</span></div></div>
+          <div class="control"><div class="control-label"><label for="weight">굵기 <span>WGHT</span></label><output id="weight-value" for="weight">650</output></div><input id="weight" type="range" min="45" max="930" value="650"><div class="range-ends"><span>가늘게</span><span>굵게</span></div></div>
+        </div>
+        <div class="hero-copy"><p>모서리를 따라 달라지는 글자의 인상.<br>움직여 보고, 직접 써보세요.</p><div class="actions"><a class="button primary" href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol.zip">전체 받기 ↓</a><a class="button secondary" href="https://github.com/eiaserinnys/mongdol">GitHub ↗</a></div></div>
+      </div>
+    </section>
+    <section class="section weights wrap" id="weights"><div class="section-head"><p class="eyebrow">01 / WEIGHT</p><h2>아홉 가지 굵기</h2><p>가늘게, 또렷하게.</p></div>
+      <div class="weight-list">
+        <div class="weight-row"><span>Thin</span><p style="--sample-weight:100">매일의 문장에 새로운 표정</p></div>
+        <div class="weight-row"><span>ExtraLight</span><p style="--sample-weight:200">매일의 문장에 새로운 표정</p></div>
+        <div class="weight-row"><span>Light</span><p style="--sample-weight:300">매일의 문장에 새로운 표정</p></div>
+        <div class="weight-row"><span>Regular</span><p style="--sample-weight:400">매일의 문장에 새로운 표정</p></div>
+        <div class="weight-row"><span>Medium</span><p style="--sample-weight:500">매일의 문장에 새로운 표정</p></div>
+        <div class="weight-row"><span>SemiBold</span><p style="--sample-weight:600">매일의 문장에 새로운 표정</p></div>
+        <div class="weight-row"><span>Bold</span><p style="--sample-weight:700">매일의 문장에 새로운 표정</p></div>
+        <div class="weight-row"><span>ExtraBold</span><p style="--sample-weight:800">매일의 문장에 새로운 표정</p></div>
+        <div class="weight-row"><span>Black</span><p style="--sample-weight:900">매일의 문장에 새로운 표정</p></div>
+      </div>
+    </section>
+    <section class="section glyph-section" id="glyphs"><div class="wrap"><div class="section-head"><p class="eyebrow">02 / GLYPHS</p><h2>하나씩 살펴보기</h2><p>글자에 닿으면 뾰족하게.</p></div>
+      <div class="glyph-grid" aria-label="글자 견본">
+        <button class="glyph" type="button">몽</button><button class="glyph" type="button">돌</button><button class="glyph" type="button">가</button><button class="glyph" type="button">한</button><button class="glyph" type="button">글</button><button class="glyph" type="button">꽃</button><button class="glyph" type="button">A</button><button class="glyph" type="button">g</button><button class="glyph" type="button">R</button><button class="glyph" type="button">0</button><button class="glyph" type="button">8</button><button class="glyph" type="button">&amp;</button><button class="glyph" type="button">?</button><button class="glyph" type="button">@</button>
+      </div></div>
+    </section>
+    <section class="section wrap use" id="use"><div class="section-head"><p class="eyebrow">03 / USE</p><h2>어디서든 몽돌</h2><p>웹에 바로 불러오거나 파일을 받아 쓰세요.</p></div>
+      <div class="code-panel"><div class="code-head"><span>CSS / VARIABLE</span><button id="copy-css" type="button" aria-label="CSS 복사">복사</button></div><pre><code id="css-code">@font-face {
+  font-family: 'Mongdol';
+  src: url('https://mongdol.eiaserinnys.me/fonts/MongdolVariable.woff2') format('woff2');
+  font-weight: 45 930;
+  font-style: normal;
+}</code></pre><span id="copy-status" class="copy-status" aria-live="polite"></span></div>
+      <div class="downloads"><h3>파일 받기</h3><div class="download-list">
+        <div class="download-row"><span>MongdolVariable</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-Thin</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Thin.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Thin.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-ExtraLight</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraLight.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraLight.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-Light</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Light.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Light.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-Regular</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Regular.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Regular.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-Medium</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Medium.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Medium.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-SemiBold</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-SemiBold.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-SemiBold.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-Bold</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Bold.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Bold.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-ExtraBold</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraBold.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraBold.woff2">WOFF2 ↓</a></div>
+        <div class="download-row"><span>Mongdol-Black</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Black.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Black.woff2">WOFF2 ↓</a></div>
+      </div></div>
+    </section>
+  </main>
+  <footer class="footer wrap"><div><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"></span><span>몽돌</span></a><p>뾰족함과 둥글음 사이.</p></div><div><p>OFL 1.1</p><p><a href="https://github.com/orioncactus/pretendard">Pretendard</a> © 길형진</p><a href="https://github.com/eiaserinnys/mongdol">GitHub ↗</a></div></footer>
+</body>
+</html>
