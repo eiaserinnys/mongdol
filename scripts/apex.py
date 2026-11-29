@@ -78,6 +78,56 @@ def medium_bold(contours, heavy):
             for c, d in zip(contours, heavy, strict=True)]
 
 
+
+def tuck_exposed(outlines, records):
+    result = dict(outlines)
+    tucked = {}
+    for (w, rond), contours in outlines.items():
+        if not rond:
+            continue
+        encoded_contours = encoded(contours)
+        keys = exposed_indices(encoded_contours)
+        by_contour = {}
+        for ci, i in sorted(keys):
+            by_contour.setdefault(ci, []).append(i)
+        for ci, indices in by_contour.items():
+            contour = encoded_contours[ci]
+            paths = to_path([c for j, c in enumerate(encoded_contours) if j != ci])
+            runs = vertex_runs(contour)
+            replacement = list(contours[ci])
+            for i in indices:
+                run = runs[i]
+                v = contour[i][:2]
+                p, _ = adjacent(contour, i, -1)
+                q, _ = adjacent(contour, run[-1], 1)
+                u, t = (unit(a[0] - v[0], a[1] - v[1]) for a in (p, q))
+                directions = (unit(u[0] + t[0], u[1] + t[1]), u, t)
+                limit = min(math.dist(v, p), math.dist(v, q)) * .5
+                inside = next((point for distance in (2, 4, 8, 16, 24, 32, 48, 64, 96)
+                               if distance <= limit
+                               for dx, dy in directions
+                               if paths.contains(point := (round(v[0] + dx * distance), round(v[1] + dy * distance)))), None)
+                if inside is None:
+                    continue
+                for j in run:
+                    replacement[j] = [*inside, contour[j][2]]
+                if rond == 100:
+                    tucked[w, ci, i] = inside
+            if replacement != contours[ci]:
+                if result[w, rond] is contours:
+                    result[w, rond] = list(contours)
+                result[w, rond][ci] = replacement
+    if not tucked:
+        return outlines, records
+    updated = []
+    for row in records:
+        start, end = row["slot"]
+        point = next((tucked[row["w"], row["ci"], i] for i in range(start, end)
+                      if (row["w"], row["ci"], i) in tucked), None)
+        updated.append(dict(row, note="tucked", apex_midpoint=point) if point is not None else row)
+    return result, updated
+
+
 def round_exposed(outlines, records, scale):
     masters = {w: encoded(outlines[w, 100]) for w in WEIGHTS}
     active = {w: exposed_indices(masters[w]) for w in WEIGHTS}
@@ -164,13 +214,13 @@ def measure_coverage(outlines, records):
     for w in WEIGHTS:
         contours = encoded(outlines[w, 100])
         candidates = [(i, r) for i, r in enumerate(updated)
-                      if r["w"] == w and r["note"] in ("hidden", "partly_covered", "exposed round")]
+                      if r["w"] == w and r["note"] in ("hidden", "partly_covered", "exposed round", "tucked")]
         if not candidates:
             continue
         exposed = set(sharp_vertices(contours))
         covering = {}
         for i, row in candidates:
-            ci, point = row["ci"], tuple(round(x) for x in row["v"])
+            ci, point = row["ci"], tuple(round(x) for x in row.get("apex_midpoint", row["v"]))
             if row["note"] != "exposed round" and any(math.dist(point, hit) < .001 for hit in exposed):
                 updated[i] = dict(row, convex=True, note="exposed sharp")
             else:
@@ -178,6 +228,8 @@ def measure_coverage(outlines, records):
                     covering[ci] = to_path([c for j, c in enumerate(contours) if j != ci])
                 if covering[ci].contains(row.get("apex_midpoint", point)):
                     updated[i] = dict(row, note="hidden")
+                elif row["note"] == "tucked":
+                    updated[i] = dict(row, note="exposed sharp", convex=True)
     return updated
 
 

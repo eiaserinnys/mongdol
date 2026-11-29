@@ -2,7 +2,7 @@ import math
 
 import pathops
 
-from apex import measure_coverage, round_exposed, sharp_count
+from apex import measure_coverage, round_exposed, sharp_count, tuck_exposed
 from common import RONDS, WEIGHTS
 from fill_shape import FillComparison
 from measure_helpers import outside_distance, self_intersects
@@ -55,9 +55,19 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
                 best = outlines, records
                 remaining = sharp_count(outlines)
                 if remaining:
-                    for scale in (.68, .42, .2):
-                        adjusted, updated = round_exposed(outlines, records, scale)
-                        if adjusted is outlines:
+                    tucked, tucked_rows = tuck_exposed(outlines, records)
+                    if tucked is not outlines:
+                        count = sharp_count(tucked)
+                        if count < remaining and not outline_failures(
+                            source, tucked, tucked_rows, upem, preserve_turns, sharp_matches,
+                            stage != "merged", comparisons, [],
+                        ):
+                            remaining = count
+                            best = tucked, tucked_rows
+                    basis, basis_rows = best
+                    for scale in (.9, .68, .42, .2) if remaining else ():
+                        adjusted, updated = round_exposed(basis, basis_rows, scale)
+                        if adjusted is basis:
                             break
                         adjusted, updated = round_exposed(adjusted, updated, scale)
                         count = sharp_count(adjusted)
