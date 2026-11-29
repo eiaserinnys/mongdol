@@ -1,0 +1,109 @@
+import sys
+from pathlib import Path
+
+import pytest
+import uharfbuzz as hb
+from fontTools import subset
+from fontTools.ttLib import TTFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
+from common import PRET_VF
+
+
+@pytest.fixture(scope="module")
+def source(tmp_path_factory):
+    assert Path(PRET_VF).is_file(), "Run scripts/fetch_source.py first"
+    path = tmp_path_factory.mktemp("full-build") / "source.ttf"
+    opts = subset.Options()
+    opts.layout_features = ["rlig", "kern"]
+    opts.name_IDs = ["*"]
+    opts.name_languages = ["*"]
+    opts.glyph_names = True
+    sub = subset.Subsetter(opts)
+    sub.populate(text="AVATAR To Ty LT Wa. ガポヂビボ eé´")
+    with TTFont(PRET_VF) as font:
+        sub.subset(font)
+        font.save(path)
+    return path
+
+
+def shape(path, weight, rond, text, script):
+    font = hb.Font(hb.Face(path.read_bytes()))
+    axes = {"wght": weight}
+    if rond is not None:
+        axes["ROND"] = rond
+    font.set_variations(axes)
+    buffer = hb.Buffer()
+    buffer.add_str(text)
+    buffer.guess_segment_properties()
+    buffer.script = script
+    hb.shape(font, buffer)
+    return [(info.codepoint, pos.x_advance, pos.y_advance, pos.x_offset, pos.y_offset)
+            for info, pos in zip(buffer.glyph_infos, buffer.glyph_positions)]
+
+
+@pytest.fixture(scope="module")
+def build(source):
+    from build_full import build_variable
+    return build_variable(source, source.parent / "work")
+
+
+def test_transplants_weight_dependent_layout(source, build):
+    kana = "ガポヂビボ"
+    assert [row[0] for row in shape(source, 400, None, kana, "Kana")] != [
+        row[0] for row in shape(source, 930, None, kana, "Kana")
+    ]
+    for weight in (400, 930):
+        for rond in (0, 100):
+            for sample, script in [(kana, "Kana"), ("AVATAR To Ty LT Wa.", "Latn")]:
+                assert shape(build.path, weight, rond, sample, script) == shape(source, weight, None, sample, script)
+
+
+def test_mongdol_names(source, build):
+    with TTFont(build.path) as font:
+        names = font["name"]
+        assert names.getName(16, 3, 1, 0x0412).toUnicode() == "몽돌"
+        assert all("pretendard" not in n.toUnicode().casefold() for n in names.names
+                   if n.nameID in {1, 2, 3, 4, 6, 16, 17, 25})
+        stat = font["STAT"].table
+        index = next(i for i, axis in enumerate(stat.DesignAxisRecord.Axis) if axis.AxisTag == "ROND")
+        assert {v.Value: names.getDebugName(v.ValueNameID) for v in stat.AxisValueArray.AxisValue
+                if v.AxisIndex == index} == {0: "Sharp", 50: "Soft", 100: "Round"}
+
+
+def test_rounding_code_change_invalidates_saved_glyph(source):
+    from full_cache import GlyphCache, code_hash
+    with TTFont(source) as font:
+        name = font.getBestCmap()[ord("A")]
+        outline = font["glyf"][name].getCoordinates(font["glyf"])
+    calls = []
+
+    def compute():
+        calls.append(name)
+        return len(calls)
+
+    directory = source.parent / "cache"
+    code = source.parent / "rounding.py"
+    code.write_text("before")
+    assert GlyphCache(directory, code_hash([code])).get(name, outline, compute) == 1
+    assert GlyphCache(directory, code_hash([code])).get(name, outline, compute) == 1
+    code.write_text("after")
+    assert GlyphCache(directory, code_hash([code])).get(name, outline, compute) == 2
+
+
+def test_composite_is_rounded_or_repair_is_recorded(source, build):
+    from pipe import glyph_points
+    from fontTools.varLib.instancer import instantiateVariableFont
+
+    with TTFont(build.path) as font:
+        rounded = instantiateVariableFont(font, {"wght": 400, "ROND": 100})
+        sharp = instantiateVariableFont(font, {"wght": 400, "ROND": 0})
+    cmap = rounded.getBestCmap()
+    name = cmap[ord("é")]
+    glyph = rounded["glyf"][name]
+    if glyph.isComposite():
+        components = [part.glyphName for part in glyph.components]
+        assert components == [cmap[ord("e")], "acute"]
+        assert all(glyph_points(rounded, part) != glyph_points(sharp, part) for part in components)
+    else:
+        assert build.repairs[name]["deviation"] > 3

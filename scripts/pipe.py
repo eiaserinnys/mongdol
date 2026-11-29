@@ -18,11 +18,11 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 
-from common import AXIS_LIMITS, PRET_VF, WEIGHTS, RONDS, WORK
+from common import AXIS_LIMITS, MIN_CORNER_ANGLE, PRET_VF, WEIGHTS, RONDS, WORK
 
 V9_47 = "닭뷁쀍쌈쐐굵욺값쳇짧시삶꿻다람쥐헌바퀴에타고파한글둥근폰트몸꽃잎밟넋앉않읊핥왜외의흙볶됐뀄훑묶"
 LATIN_EXTRA = "ÀÉÑÖÜßàéñöüçÇæÆøØœŒŁłđĐðÐþÞħıŋ€£¥©®°±×÷¶§•…–—‘’“”«»¿¡"
-CFG = dict(mode="v7", source="merged", min_angle=30, square=True, r50=0.70, share="prop2",
+CFG = dict(mode="v7", source="merged", min_angle=MIN_CORNER_ANGLE, square=True, r50=0.70, share="prop2",
            junction=True, vis_inside_only=True, end_edge_t=True, ronds=RONDS)
 
 
@@ -96,14 +96,17 @@ _HANGUL_GLYPHS = None
 
 
 def _init(run):
+    load_rounding_fonts(rdir(run), PRET_VF)
+
+
+def load_rounding_fonts(directory, source_path):
     global _FONTS, _SHARP_RASTER, _HANGUL_GLYPHS
     from render import SharpRaster
 
-    d = rdir(run)
-    _FONTS = {w: TTFont(f"{d}/pret-{w}.ttf") for w in WEIGHTS}
-    _SHARP_RASTER = SharpRaster(PRET_VF)
+    _FONTS = {w: TTFont(f"{directory}/pret-{w}.ttf") for w in WEIGHTS}
+    _SHARP_RASTER = SharpRaster(str(source_path))
 
-    with TTFont(PRET_VF) as source:
+    with TTFont(source_path) as source:
         cmap = source.getBestCmap()
         glyf = source["glyf"]
         hangul = {name for cp, name in cmap.items() if unicodedata.name(chr(cp), "").startswith("HANGUL ")}

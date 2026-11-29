@@ -1,11 +1,15 @@
+import math
+
 import pathops
 
+from apex import clip_exposed, measure_coverage, round_exposed, sharp_count
 from common import RONDS, WEIGHTS
 from fill_shape import FillComparison
 from measure_helpers import outside_distance, self_intersects
 from merge_topology import split_at_crossing, split_overlapping
 from outline_checks import outline_failures
 from retraces import trim_retraces
+from stroke_checks import invalid_stroke_ends, stroke_details
 from union import segments, to_path
 
 
@@ -28,7 +32,7 @@ def keep_sharp(rounded, records, indices):
                 contours[index] = rounded[weight, 0][index]
     for row in records:
         if row["ci"] in indices:
-            row.update(e=0.0, r=0.0, note="unsafe", capped=False, round_curve=False,
+            row.update(e=0.0, r=0.0, note="unsafe", capped=False, round_curve=False, stroke_end=False,
                        enter=(row["v"], row["d1"]), exit=(row["v"], row["d2"]))
 
 
@@ -47,16 +51,56 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
                                         stage != "merged", comparisons, witnesses)
             if witnesses:
                 metadata["fill_witnesses"][stage] = witnesses
+            if not failures and not preserve_turns:
+                best = outlines, records
+                remaining = sharp_count(outlines)
+                if remaining:
+                    clipped, clipped_rows = clip_exposed(outlines, records)
+                    if clipped is not outlines:
+                        count = sharp_count(clipped)
+                        if count < remaining and not outline_failures(
+                            source, clipped, clipped_rows, upem, preserve_turns, sharp_matches,
+                            stage != "merged", comparisons, [],
+                        ):
+                            remaining = count
+                            best = clipped, clipped_rows
+                    basis, basis_rows = best
+                    for scale in (.9, .68, .42, .2) if remaining else ():
+                        adjusted, updated = round_exposed(basis, basis_rows, scale)
+                        if adjusted is basis:
+                            break
+                        adjusted, updated = round_exposed(adjusted, updated, scale)
+                        count = sharp_count(adjusted)
+                        if count < remaining and not outline_failures(
+                            source, adjusted, updated, upem, preserve_turns, sharp_matches,
+                            stage != "merged", comparisons, [],
+                        ):
+                            remaining = count
+                            best = adjusted, updated
+                            if not remaining:
+                                break
+                outlines, records = best
         except Exception as error:
             history[stage] = {repr(error): list(range(count))}
             return None, [], set(range(count))
         if failures:
             history[stage] = {reason: sorted(indices) for reason, indices in failures.items()}
+        if not failures and not preserve_turns:
+            records = measure_coverage(outlines, records)
         return outlines, records, set().union(*failures.values())
 
     def rounded(masters, options):
-        visible = {w: comparisons[w].visible_corner for w in WEIGHTS} if preserve_turns and len(masters[400]) > 1 else {}
-        out, records, _ = round_glyph(masters, dict(options, visible_corners=visible, shallow_caps=preserve_turns))
+        use_visibility = preserve_turns or options.get("visible_recovery")
+        visible = {w: comparisons[w].visible_corner for w in WEIGHTS} if use_visibility and len(masters[400]) > 1 else {}
+        owners = {w: comparisons[w].visible_corner for w in WEIGHTS} if options.get("keep_overlaps") and not preserve_turns else {}
+        options = dict(options, visible_corners=visible, shallow_caps=preserve_turns, union_corners=owners)
+        out, records, _ = round_glyph(masters, options)
+        if preserve_turns:
+            emitted = [[[round(x), round(y), on] for x, y, on in contour] for contour in out[930, 100]]
+            angles, _, unjoined = stroke_details(emitted, records)
+            open_ends = {(930, ci, k) for ci, k in invalid_stroke_ends(angles, unjoined)}
+            if open_ends:
+                out, records, _ = round_glyph(masters, dict(options, open_ends=open_ends))
         return out, records
 
     def merged():
@@ -71,9 +115,8 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
     overlap_cfg = dict(cfg, keep_overlaps=True)
     partitioned = None
 
-    def overlap_masters():
-        nonlocal partitioned
-        partitioned = {w: [] for w in WEIGHTS}
+    def overlap_masters(*, trim=True):
+        masters = {w: [] for w in WEIGHTS}
         for group in zip(*(source[w] for w in WEIGHTS)):
             originals = {}
             for w, contour in zip(WEIGHTS, group):
@@ -82,16 +125,18 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
                     normalized.append([*start, 1])
                     if control is not None:
                         normalized.append([*control, 0])
-                originals[w] = trim_retraces(normalized)
+                originals[w] = trim_retraces(normalized) if trim else normalized
             parts = split_overlapping(originals) or split_at_crossing(originals) or [originals]
             for part in parts:
                 for w in WEIGHTS:
-                    partitioned[w].append(part[w])
-        return partitioned
+                    masters[w].append(part[w])
+        return masters
 
     def round_overlaps(options):
-        masters = partitioned if partitioned is not None else overlap_masters()
-        return rounded(masters, options)
+        nonlocal partitioned
+        if partitioned is None:
+            partitioned = overlap_masters()
+        return rounded(partitioned, options)
 
     count = len(source[400])
     overlap, overlap_rows, invalid = check("overlap", lambda: round_overlaps(overlap_cfg), count)
@@ -129,6 +174,31 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
     if not corner_failures:
         return corners, corner_rows, "reduced corners", history, metadata
 
+    if corners is not None and set(history["reduced corners"]) <= fill_failures:
+        witnesses = metadata["fill_witnesses"]["reduced corners"]
+        limited_weights = {hit["weight"] for hit in witnesses}
+        localized = dict(corner_cfg, corner_only_weights=limited_weights)
+        localized.pop("radius_factors")
+        nearest = []
+        for hit in witnesses:
+            weight = hit["weight"]
+            near = sorted((row for row in corner_rows if row["w"] == weight and row["round_curve"]),
+                          key=lambda row: math.dist(row["v"], hit["point"]))
+            nearest.append([(weight, row["ci"], row["k"]) for row in near[:2]])
+        for n in (1, 2):
+            factors = {key: 0 for choices in nearest for key in choices[:n]}
+            local, local_rows, local_failures = check(
+                "local corners", lambda: round_overlaps(dict(localized, corner_factors=factors)), count)
+            if not local_failures:
+                return local, local_rows, "reduced corners", history, metadata
+
+        untrimmed = overlap_masters(trim=False)
+        source_options = dict(localized, corner_only=range(len(untrimmed[400])), visible_recovery=True)
+        original, original_rows, original_failures = check(
+            "source corners", lambda: rounded(untrimmed, source_options), len(untrimmed[400]))
+        if not original_failures:
+            return original, original_rows, "corners", history, metadata
+
     def partly_sharp():
         out, rows = corners or reduced or overlap, corner_rows or reduced_rows or overlap_rows
         keep_sharp(out, rows, corner_failures if corners is not None else remaining)
@@ -148,7 +218,7 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
         except Exception as error:
             history["original measurement"] = {repr(error): list(range(len(source[400])))}
     for row in rows:
-        row.update(e=0.0, r=0.0, note="unsafe", capped=False, round_curve=False,
+        row.update(e=0.0, r=0.0, note="unsafe", capped=False, round_curve=False, stroke_end=False,
                    enter=(row["v"], row["d1"]), exit=(row["v"], row["d2"]))
     metadata["source_outline"] = True
     return originals, rows, "original", history, metadata

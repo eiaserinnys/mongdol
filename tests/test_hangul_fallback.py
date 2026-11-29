@@ -44,7 +44,7 @@ def test_hangul_fallback_keeps_safe_heavy_rounding(outlines):
 
 def test_visible_corner_beside_overlap_reaches_regular_target(outlines):
     result, _ = outlines[OVERLAP_CHAR]
-    corners = [r for r in result["records"] if r["w"] == 400 and r["v"] == [372, 1514]]
-    assert len(corners) == 1
-    ratio = corners[0]["r"] / corners[0]["rt"]
-    assert ratio >= 0.8, (OVERLAP_CHAR, corners[0]["v"], ratio, corners[0]["note"])
+    corners = [r for r in result["records"] if r["w"] == 400 and r["convex"] and r["note"] != "hidden" and r["rt"] > 0]
+    assert corners
+    short = [(r["v"], r["r"] / r["rt"], r["note"]) for r in corners if r["r"] < 0.8 * r["rt"]]
+    assert not short, (OVERLAP_CHAR, result["stage"], short)
