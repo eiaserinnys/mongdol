@@ -129,12 +129,9 @@ def export_distribution(build, out, instances):
         path = out / f"Mongdol-{style}.ttf"
         with TTFont(build.path, recalcTimestamp=False) as font:
             instantiateVariableFont(font, {"wght": weight, "ROND": 100}, inplace=True,
-                                    overlap=OverlapMode.KEEP_AND_DONT_SET_FLAGS)
+                                    overlap=OverlapMode.REMOVE)
             set_style_names(font, style)
             setRibbiBits(font)
-            font.save(path)
-        with TTFont(path, recalcTimestamp=False) as font:
-            removeOverlaps(font)
             font.save(path)
         with TTFont(path, recalcTimestamp=False) as font:
             residual = overlapping_glyphs(font)

@@ -309,6 +309,8 @@ def replay(recipe, ref_out, contours, ref_segs=None):
         for k, step in enumerate(rc):
             if step[0] != "off":
                 pts.append([ons[k][0], ons[k][1], 1])
+            elif ons[(k - 1) % n] == ons[(k + 1) % n]:
+                pts.append([*ons[(k - 1) % n], 0])
             else:
                 # quad control: find carrier segment in ref master, use same indices here
                 kp = (k - 1) % n
