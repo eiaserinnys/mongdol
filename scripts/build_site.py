@@ -45,7 +45,7 @@ def build(dist, out):
             shutil.copy2(dist / name, fonts / name)
     page = PageText()
     page.feed((out / 'index.html').read_text(encoding='utf-8'))
-    page.characters.update('복사했어요. 복사하지 못했어요. 코드를 선택해 복사하세요.')
+    page.characters.update('복사됨 복사 실패 코드를 선택해 복사하세요.')
     options = subset.Options()
     options.flavor = 'woff2'
     options.layout_features = ['*']

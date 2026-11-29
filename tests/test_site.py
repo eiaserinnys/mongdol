@@ -11,7 +11,7 @@ import yaml
 from fontTools.ttLib import TTFont
 
 ROOT = Path(__file__).resolve().parents[1]
-DIST = Path(os.environ.get('MONGDOL_DIST', '/home/eias/workspace/.local/tmp/card1969/card1969-build/dist'))
+DIST = Path(os.environ.get('MONGDOL_DIST', ROOT / 'dist'))
 sys.path.insert(0, str(ROOT / 'scripts'))
 from build_full import distribution_files
 STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black')

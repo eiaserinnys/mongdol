@@ -1,10 +1,10 @@
 # 몽돌 Mongdol
 
-뾰족함과 둥글음 사이를 오가는 글꼴. 몽돌은 길형진의 [Pretendard](https://github.com/orioncactus/pretendard)를 바탕으로 만든 한글 글꼴입니다.
+뾰족하게도 둥글게도 쓰는 글꼴. 몽돌은 길형진의 [Pretendard](https://github.com/orioncactus/pretendard)를 바탕으로 만든 한글 글꼴입니다.
 
-[몽돌 직접 써보기](https://mongdol.eiaserinnys.me) · [글꼴 내려받기](https://github.com/eiaserinnys/mongdol/releases/latest)
+[몽돌 직접 써보기](https://mongdol.eiaserinnys.me) | [글꼴 내려받기](https://github.com/eiaserinnys/mongdol/releases/latest)
 
-![몽돌 글꼴 견본: 뾰족함과 둥글음 사이](docs/specimen.png)
+![몽돌 글꼴 견본: 뾰족하게, 둥글게](docs/specimen.png)
 
 ## 가변 축
 
@@ -25,9 +25,10 @@
   font-style: normal;
 }
 
-.example {
+.mongdol {
   font-family: 'Mongdol', sans-serif;
-  font-variation-settings: 'wght' 650, 'ROND' 50;
+  font-weight: 650;
+  font-variation-settings: 'ROND' 50;
 }
 ```
 
