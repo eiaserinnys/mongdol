@@ -2,7 +2,7 @@ import math
 
 import pathops
 
-from apex import measure_coverage, round_exposed, sharp_count, tuck_exposed
+from apex import clip_exposed, measure_coverage, round_exposed, sharp_count
 from common import RONDS, WEIGHTS
 from fill_shape import FillComparison
 from measure_helpers import outside_distance, self_intersects
@@ -55,15 +55,15 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
                 best = outlines, records
                 remaining = sharp_count(outlines)
                 if remaining:
-                    tucked, tucked_rows = tuck_exposed(outlines, records)
-                    if tucked is not outlines:
-                        count = sharp_count(tucked)
+                    clipped, clipped_rows = clip_exposed(outlines, records)
+                    if clipped is not outlines:
+                        count = sharp_count(clipped)
                         if count < remaining and not outline_failures(
-                            source, tucked, tucked_rows, upem, preserve_turns, sharp_matches,
+                            source, clipped, clipped_rows, upem, preserve_turns, sharp_matches,
                             stage != "merged", comparisons, [],
                         ):
                             remaining = count
-                            best = tucked, tucked_rows
+                            best = clipped, clipped_rows
                     basis, basis_rows = best
                     for scale in (.9, .68, .42, .2) if remaining else ():
                         adjusted, updated = round_exposed(basis, basis_rows, scale)
@@ -92,7 +92,8 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
     def rounded(masters, options):
         use_visibility = preserve_turns or options.get("visible_recovery")
         visible = {w: comparisons[w].visible_corner for w in WEIGHTS} if use_visibility and len(masters[400]) > 1 else {}
-        options = dict(options, visible_corners=visible, shallow_caps=preserve_turns)
+        owners = {w: comparisons[w].visible_corner for w in WEIGHTS} if options.get("keep_overlaps") and not preserve_turns else {}
+        options = dict(options, visible_corners=visible, shallow_caps=preserve_turns, union_corners=owners)
         out, records, _ = round_glyph(masters, options)
         if preserve_turns:
             emitted = [[[round(x), round(y), on] for x, y, on in contour] for contour in out[930, 100]]

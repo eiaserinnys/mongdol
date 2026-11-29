@@ -225,15 +225,14 @@ def build_recipe(ref_contours, tol=0.05):
 
 def on_point(step, segs):
     if step[0] == "orig":
-        return segs[step[1]][step[2]][0]
+        return segs[step[1]][step[2]][0], ()
     if step[0] == "t":
-        return ev(segs[step[1]][step[2]], step[3])
+        return ev(segs[step[1]][step[2]], step[3]), ()
     _, ca, sa_i, cb, sb_i, ta, tb = step
     r = intersect(segs[ca][sa_i], segs[cb][sb_i], ta, tb)
     inr = lambda r: r is not None and -1e-6 <= r[0] <= 1 + 1e-6 and -1e-6 <= r[1] <= 1 + 1e-6
     if inr(r):
-        return r[2]
-    # the crossing slid onto a neighbouring segment: search +-2 segments
+        return r[2], ()
     na, nb = len(segs[ca]), len(segs[cb])
     guess = r[2] if r is not None else ev(segs[ca][sa_i], ta)
     best = None
@@ -247,12 +246,33 @@ def on_point(step, segs):
                     if inr(rr):
                         d = math.dist(rr[2], guess)
                         if best is None or d < best[0]:
-                            best = (d, rr[2])
+                            best = (d, rr[2], da, db)
     if best is not None:
-        return best[1]
+        _, point, da, db = best
+        return point, tuple((c, s, shift) for c, s, shift in ((ca, sa_i, da), (cb, sb_i, db)) if shift)
     if r is not None and -0.6 <= r[0] <= 1.6 and -0.6 <= r[1] <= 1.6:
-        return r[2]
+        return r[2], ()
     raise RuntimeError("intersection lost")
+
+
+def collapse_passed(recipe_contour, ons, k, slides, segs):
+    n = len(recipe_contour)
+    collapsed = False
+    for contour, segment, shift in slides:
+        count = len(segs[contour])
+        passed = ({(segment + j) % count for j in range(1, shift + 1)} if shift > 0
+                  else {(segment - j) % count for j in range(-shift)})
+        for direction in (1, -1):
+            for offset in range(1, n):
+                j = (k + direction * offset) % n
+                step = recipe_contour[j]
+                if step[0] == "off":
+                    continue
+                if step[0] != "orig" or step[1] != contour or step[2] not in passed:
+                    break
+                ons[j] = ons[k]
+                collapsed = True
+    return collapsed
 
 
 def carrier(a, b, segs_list, pa, pb):
@@ -274,12 +294,17 @@ def replay(recipe, ref_out, contours, ref_segs=None):
     segs = segments(contours)
     rsegs = ref_segs
     res = []
+    collapsed = False
     for rc, ro in zip(recipe, ref_out):
         n = len(rc)
-        ons = {}
+        ons, slid = {}, {}
         for k, step in enumerate(rc):
             if step[0] != "off":
-                ons[k] = on_point(step, segs)
+                ons[k], slides = on_point(step, segs)
+                if slides:
+                    slid[k] = slides
+        for k, slides in slid.items():
+            collapsed |= collapse_passed(rc, ons, k, slides, segs)
         pts = []
         for k, step in enumerate(rc):
             if step[0] != "off":
@@ -309,7 +334,7 @@ def replay(recipe, ref_out, contours, ref_segs=None):
                 c = tuple((1 - t0) * (1 - t1) * p0[i] + ((1 - t0) * t1 + t0 * (1 - t1)) * q[i] + t0 * t1 * p1[i] for i in range(2))
                 pts.append([c[0], c[1], 0])
         res.append(pts)
-    return res
+    return res, collapsed
 
 
 def ref_points(ref_out):

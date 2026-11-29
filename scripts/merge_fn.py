@@ -16,6 +16,7 @@ from retraces import trim_retraces
 from union import build_recipe, deriv, ref_points, replay, segments, to_path
 
 REL_TOL = 5e-4
+COLLAPSED_TOL = 1e-6
 
 
 def area_of(contours):
@@ -58,13 +59,15 @@ def try_merge(group_orig, turn_limits=None):
         try:
             recipe, ref_out = build_recipe(group_orig[ref])
             rsegs = segments(group_orig[ref])
-            res = {}
-            errs = {}
+            res = {ref: ref_points(ref_out)}
+            collapsed = False
             for w in WEIGHTS:
-                res[w] = ref_points(ref_out) if w == ref else replay(recipe, ref_out, group_orig[w], rsegs)
-                errs[w] = xor_rel(res[w], group_orig[w])
+                if w != ref:
+                    res[w], moved = replay(recipe, ref_out, group_orig[w], rsegs)
+                    collapsed |= moved
+            errs = {w: xor_rel(res[w], group_orig[w]) for w in WEIGHTS}
             tried.append((max(errs.values()), ref, res, errs))
-            if max(errs.values()) >= REL_TOL:
+            if max(errs.values()) >= (COLLAPSED_TOL if collapsed else REL_TOL):
                 continue
             if any(self_intersects(c) or reverses_at_join(c) for cs in res.values() for c in cs):
                 continue

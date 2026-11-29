@@ -1,7 +1,10 @@
 import math
 
+import pathops
+
 from common import ALLO_CORNER_RATIO, MIN_CORNER_ANGLE, WEIGHTS
 from geom import unit
+from measure_helpers import sarea
 from round_geometry import analyse_master, explicit
 from union import pathops_union, ref_points, segments, to_path
 
@@ -79,51 +82,159 @@ def medium_bold(contours, heavy):
 
 
 
-def tuck_exposed(outlines, records):
-    result = dict(outlines)
-    tucked = {}
+def indexed_segments(contour):
+    n = len(contour)
+    found = []
+    for i, point in enumerate(contour):
+        j = (i + 1) % n
+        if not point[2]:
+            continue
+        if contour[j][2]:
+            found.append((i, None, j))
+        elif contour[(j + 1) % n][2]:
+            found.append((i, j, (j + 1) % n))
+    return found
+
+
+def segment_point(contour, segment, t):
+    start, control, end = (None if k is None else contour[k][:2] for k in segment)
+    if control is None:
+        return [a + (b - a) * t for a, b in zip(start, end)], [b - a for a, b in zip(start, end)]
+    point = [(1 - t) ** 2 * a + 2 * t * (1 - t) * c + t * t * b for a, c, b in zip(start, control, end)]
+    return point, [2 * (1 - t) * (c - a) + 2 * t * (b - c) for a, c, b in zip(start, control, end)]
+
+
+def covered_along(contour, segments, index, backward, covered_at, depth):
+    passed = []
+    for _ in range(3):
+        segment = next((s for s in segments if s[2 if backward else 0] == index), None)
+        if segment is None:
+            return None
+        length = math.dist(contour[segment[0]][:2], contour[segment[2]][:2])
+        steps = max(2, math.ceil(length))
+        for step in range(1, steps + 1):
+            t = 1 - step / steps if backward else step / steps
+            if covered_at(*segment_point(contour, segment, t)):
+                margin = min(1, depth / max(length, 1e-9))
+                return segment, max(0.0, t - margin) if backward else min(1.0, t + margin), passed
+        passed.append(segment)
+        index = segment[0 if backward else 2]
+    return None
+
+
+def cut_polygon(contour, entry, exit_, passed_in, passed_out, run):
+    (segment, t_in), (last, t_out) = entry, exit_
+    points = [segment_point(contour, segment, t_in + (1 - t_in) * i / 8)[0] for i in range(9)]
+    for part in reversed(passed_in):
+        points += [segment_point(contour, part, i / 8)[0] for i in range(1, 9)]
+    points += [contour[i][:2] for i in run]
+    for part in passed_out:
+        points += [segment_point(contour, part, i / 8)[0] for i in range(9)]
+    points += [segment_point(contour, last, t_out * i / 8)[0] for i in range(9)]
+    return [[x, y, 1] for x, y in points]
+
+
+def clip_corner(contour, run, others, covered, depth):
+    segments = indexed_segments(contour)
+    sign = 1 if sarea(contour) > 0 else -1
+
+    def covered_at(point, tangent):
+        tx, ty = unit(*tangent)
+        return others.contains((point[0] - sign * ty * .75, point[1] + sign * tx * .75))
+
+    backward = covered_along(contour, segments, run[0], True, covered_at, depth)
+    forward = covered_along(contour, segments, run[-1], False, covered_at, depth)
+    if backward is None or forward is None:
+        return None
+    entry_segment, t_in, passed_in = backward
+    exit_segment, t_out, passed_out = forward
+    first, last = entry_segment[2], exit_segment[0]
+    n = len(contour)
+    chain = [first]
+    while chain[-1] != last:
+        chain.append((chain[-1] + 1) % n)
+        if len(chain) > n:
+            return None
+    if len(chain) < 2:
+        return None
+    entry = segment_point(contour, entry_segment, t_in)[0]
+    exit_point = segment_point(contour, exit_segment, t_out)[0]
+    if not all(others.contains(tuple(a + (b - a) * i / 20 for a, b in zip(entry, exit_point))) for i in range(1, 20)):
+        return None
+    cut = to_path([cut_polygon(contour, (entry_segment, t_in), (exit_segment, t_out), passed_in, passed_out, run)])
+    uncovered = pathops.op(cut, covered, pathops.PathOp.DIFFERENCE)
+    if abs(uncovered.area) > max(2.0, 0.02 * abs(cut.area)):
+        return None
+    clipped = [list(point) for point in contour]
+    for k, index in enumerate(chain):
+        share = k / (len(chain) - 1)
+        clipped[index][:2] = [a + (b - a) * share for a, b in zip(entry, exit_point)]
+    if entry_segment[1] is not None:
+        start, control = contour[entry_segment[0]][:2], contour[entry_segment[1]][:2]
+        clipped[entry_segment[1]][:2] = [a + (c - a) * t_in for a, c in zip(start, control)]
+    if exit_segment[1] is not None:
+        control, end = contour[exit_segment[1]][:2], contour[exit_segment[2]][:2]
+        clipped[exit_segment[1]][:2] = [c + (b - c) * t_out for c, b in zip(control, end)]
+    return clipped, tuple((a + b) / 2 for a, b in zip(entry, exit_point))
+
+
+def exposed_by_roundness(outlines):
+    found = {}
     for (w, rond), contours in outlines.items():
+        if rond:
+            found.setdefault(rond, set()).update(exposed_indices(encoded(contours)))
+    found[100] |= exposed_indices(medium_bold(encoded(outlines[400, 100]), encoded(outlines[930, 100])))
+    return found
+
+
+def clip_exposed(outlines, records):
+    result = dict(outlines)
+    clipped = {}
+    targets = exposed_by_roundness(outlines)
+    for w, rond in sorted(outlines):
+        contours = outlines[w, rond]
         if not rond:
             continue
-        encoded_contours = encoded(contours)
-        keys = exposed_indices(encoded_contours)
-        by_contour = {}
-        for ci, i in sorted(keys):
-            by_contour.setdefault(ci, []).append(i)
-        for ci, indices in by_contour.items():
-            contour = encoded_contours[ci]
-            paths = to_path([c for j, c in enumerate(encoded_contours) if j != ci])
-            runs = vertex_runs(contour)
-            replacement = list(contours[ci])
-            for i in indices:
-                run = runs[i]
-                v = contour[i][:2]
-                p, _ = adjacent(contour, i, -1)
-                q, _ = adjacent(contour, run[-1], 1)
-                u, t = (unit(a[0] - v[0], a[1] - v[1]) for a in (p, q))
-                directions = (unit(u[0] + t[0], u[1] + t[1]), u, t)
-                limit = min(math.dist(v, p), math.dist(v, q)) * .5
-                inside = next((point for distance in (2, 4, 8, 16, 24, 32, 48, 64, 96)
-                               if distance <= limit
-                               for dx, dy in directions
-                               if paths.contains(point := (round(v[0] + dx * distance), round(v[1] + dy * distance)))), None)
-                if inside is None:
+        current = list(contours)
+        sources = outlines[w, 0]
+        for ci, i in sorted(targets[rond]):
+            runs = vertex_runs(encoded([current[ci]])[0])
+            if i not in runs:
+                continue
+            others = to_path([c for j, c in enumerate(encoded(current)) if j != ci])
+            covered = to_path([c for j, c in enumerate(sources) if j != ci])
+            vertex = current[ci][i][:2]
+            regular = encoded(result[400, 100]) if (w, rond) == (930, 100) else None
+
+            def shapes(contours):
+                yield contours, vertex
+                if regular is not None:
+                    yield medium_bold(regular, contours), medium_bold([regular[ci]], [contours[ci]])[0][i][:2]
+
+            before = [set(sharp_vertices(shape)) for shape, _ in shapes(encoded(current))]
+            for depth in (1.5, 4, 8, 16):
+                cut = clip_corner(current[ci], runs[i], others, covered, depth)
+                if cut is None:
                     continue
-                for j in run:
-                    replacement[j] = [*inside, contour[j][2]]
-                if rond == 100:
-                    tucked[w, ci, i] = inside
-            if replacement != contours[ci]:
-                if result[w, rond] is contours:
-                    result[w, rond] = list(contours)
-                result[w, rond][ci] = replacement
-    if not tucked:
+                trial = encoded(current[:ci] + [cut[0]] + current[ci + 1:])
+                if all(not any(math.dist(hit, point) < 12 or all(math.dist(hit, old) > .5 for old in previous)
+                               for hit in sharp_vertices(shape))
+                       for (shape, point), previous in zip(shapes(trial), before)):
+                    break
+            else:
+                continue
+            current[ci], midpoint = cut
+            if rond == 100:
+                clipped[w, ci, i] = midpoint
+        if current != contours:
+            result[w, rond] = current
+    if not clipped:
         return outlines, records
     updated = []
     for row in records:
         start, end = row["slot"]
-        point = next((tucked[row["w"], row["ci"], i] for i in range(start, end)
-                      if (row["w"], row["ci"], i) in tucked), None)
+        point = next((clipped[row["w"], row["ci"], i] for i in range(start, end)
+                      if (row["w"], row["ci"], i) in clipped), None)
         updated.append(dict(row, note="tucked", apex_midpoint=point) if point is not None else row)
     return result, updated
 

@@ -39,6 +39,7 @@ def round_glyph(masters, cfg):
     corner_regions = cfg.get("corner_regions", {})
     overlap = cfg.get("keep_overlaps")
     visible_corners = cfg.get("visible_corners", {})
+    union_corners = cfg.get("union_corners", {})
     ex = {w: [explicit(c) for c in masters[w]] for w in W}
     n_on = [[sum(1 for p in c if p[2]) for c in ex[w]] for w in W]
     assert all(x == n_on[0] for x in n_on), "structure mismatch"
@@ -47,11 +48,14 @@ def round_glyph(masters, cfg):
         A[w] = analyse_master(ex[w], cfg)
     cand = {w: [[(r is not None and r["ang"] >= cfg["min_angle"] and r["ang"] < cfg.get("max_angle", 181) and (r["convex"] or r["own_convex"]))
                  for r in A[w][0][ci]] for ci in range(len(ex[w]))] for w in W}
+    covered_stops = {w: set() for w in W}
     for w, visible in visible_corners.items():
         for ci, rows in enumerate(A[w][0]):
             for k, r in enumerate(rows):
                 if cand[w][ci][k] and not visible(r):
                     cand[w][ci][k] = False
+                    if not cfg.get("shallow_caps"):
+                        covered_stops[w].add((ci, k))
     active = {w: [[False] * n_on[0][ci] for ci in range(len(ex[w]))] for w in W}
     corner = []
     for ci in range(len(ex[W[0]])):
@@ -146,22 +150,23 @@ def round_glyph(masters, cfg):
                     paths[(ci, k)] = dict(pin=pin, Lin=Lin, in_stop=in_stop, pout=pout, Lout=L, out_stop=out_stop,
                                           segs=segs, lens=lens)
             if cfg["mode"] != "v6":
+                stops = want.keys() | covered_stops[w]
                 for key, d in want.items():
                     if d["kind"] == "flat" or not d["t"]:
                         continue
                     ci, k = key
                     P = paths[key]
                     kind = "corner"
-                    if (ci, P["in_stop"]) in want and P["Lin"] <= 1.3 * d["t"]:
+                    if (ci, P["in_stop"]) in stops and P["Lin"] <= 1.3 * d["t"]:
                         kind = "end"
-                    if (ci, P["out_stop"]) in want and P["Lout"] <= 1.3 * d["t"]:
+                    if (ci, P["out_stop"]) in stops and P["Lout"] <= 1.3 * d["t"]:
                         kind = "end"
                     ratio = ALLO_END_RATIO if kind == "end" else ALLO_CORNER_RATIO[w]
                     d["kind"] = kind
                     tt = d["t"]
                     if kind == "end" and cfg.get("end_edge_t"):
-                        ends_L = [P["Lin"]] if (ci, P["in_stop"]) in want and P["Lin"] <= 1.3 * d["t"] else []
-                        ends_L += [P["Lout"]] if (ci, P["out_stop"]) in want and P["Lout"] <= 1.3 * d["t"] else []
+                        ends_L = [P["Lin"]] if (ci, P["in_stop"]) in stops and P["Lin"] <= 1.3 * d["t"] else []
+                        ends_L += [P["Lout"]] if (ci, P["out_stop"]) in stops and P["Lout"] <= 1.3 * d["t"] else []
                         tt = min([d["t"]] + ends_L)
                     d["rt"] = ratio * tt * scale
                     d["e"] = d["rt"] * d["tan_half"]
@@ -371,7 +376,8 @@ def round_glyph(masters, cfg):
                             states.append(((wo + wa) != 0, (wo + wq) != 0))
                         removed = sum(bf and not af for bf, af in states)
                         if overlap:
-                            okv = r["convex"] and removed >= (1 if regular_overlap else 3) and not any(af and not bf for bf, af in states)
+                            owner = w in union_corners and union_corners[w](r)
+                            okv = r["convex"] and (owner or removed >= (1 if regular_overlap else 3)) and not any(af and not bf for bf, af in states)
                         elif cfg.get("vis_inside_only"):
                             okv = removed >= 3 and not any(bf and af for bf, af in states)
                         else:
