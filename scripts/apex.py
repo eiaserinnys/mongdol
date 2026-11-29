@@ -134,6 +134,14 @@ def cut_polygon(contour, entry, exit_, passed_in, passed_out, run):
     return [[x, y, 1] for x, y in points]
 
 
+def grazes(contour, segment, t, others, sign):
+    point, tangent = segment_point(contour, segment, t)
+    tx, ty = unit(*tangent)
+    inward = point[0] - sign * ty * .75, point[1] + sign * tx * .75
+    outward = point[0] + sign * ty * .75, point[1] - sign * tx * .75
+    return others.contains(inward) and not others.contains(outward)
+
+
 def clip_corner(contour, run, others, covered, depth):
     segments = indexed_segments(contour)
     sign = 1 if sarea(contour) > 0 else -1
@@ -149,6 +157,14 @@ def clip_corner(contour, run, others, covered, depth):
     entry_segment, t_in, passed_in = backward
     exit_segment, t_out, passed_out = forward
     first, last = entry_segment[2], exit_segment[0]
+    if first == last:
+        slide_back = grazes(contour, entry_segment, .25, others, sign)
+        if slide_back == grazes(contour, exit_segment, .75, others, sign):
+            return None
+        if slide_back:
+            last, t_out = exit_segment[2], 1.0
+        else:
+            first, t_in = entry_segment[0], 0.0
     n = len(contour)
     chain = [first]
     while chain[-1] != last:
