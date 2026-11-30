@@ -73,6 +73,44 @@ def run(browser, url, site, out):
             page.locator('.download-table-wrap').screenshot(path=str(out / f'430-{theme}-downloads.png'))
             page.close()
 
+    def sample_size():
+        for width in (360, 390, 430, 700, 768, 1024, 1440):
+            page = new_page(browser, viewport={'width': width, 'height': 900}, reduced_motion='no-preference')
+            page.goto(url, wait_until='networkidle')
+            samples = page.locator('.download-sample, .variable-sample')
+            sizes = samples.evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontSize))')
+            assert len(sizes) == 90 and (all(size == 20 for size in sizes) if width <= 700 else
+                                          all(size >= 28 for size in sizes) if width >= 1024 else True), (width, min(sizes), max(sizes))
+            cells = page.locator('.download-table tbody td a')
+            before = cells.evaluate_all('els => els.map(el => {const r=el.getBoundingClientRect(); return [r.width,r.height]})')
+            page.locator('.variable-sample span').evaluate_all('els => els.forEach(el => el.getAnimations().forEach(a => {a.pause(); a.currentTime=1800}))')
+            weights = page.locator('.variable-sample span').evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontWeight))')
+            assert len(weights) == 18 and all(weight == 900 for weight in weights), (width, weights)
+            values = cells.evaluate_all('''els => els.map(el => {
+              const box = el.getBoundingClientRect();
+              const fits = [...el.children].every(child => {
+                const range = document.createRange(); range.selectNodeContents(child);
+                return [...range.getClientRects()].every(r => r.left >= box.left - .5 && r.right <= box.right + .5);
+              });
+              return [box.width, box.height, fits];
+            })''')
+            assert all(fits and abs(w - old[0]) <= 1 and abs(h - old[1]) <= 1 for (w, h, fits), old in zip(values, before)), (width, values)
+            assert max(height for _, height, _ in values) <= 72, (width, '줄 높이', max(height for _, height, _ in values))
+            page.close()
+
+    def download_alignment():
+        for width in (360, 390, 430, 768, 1024, 1440):
+            page = new_page(browser, viewport={'width': width, 'height': 900})
+            page.goto(url, wait_until='networkidle')
+            rows = page.locator('.download-row').evaluate_all('''els => els.map(el => {
+              const row = el.getBoundingClientRect(), text = el.querySelector('span').getBoundingClientRect();
+              const links = [...el.querySelectorAll('a')].map(a => a.getBoundingClientRect());
+              return {delta: row.right - links.at(-1).right, overlap: text.right - links[0].left};
+            })''')
+            assert len(rows) == 3 and all(abs(row['delta']) <= .5 for row in rows), (width, rows)
+            assert width != 360 or all(row['overlap'] <= 0 for row in rows), (width, rows)
+            page.close()
+
     def variable_animation():
         page = new_page(browser, viewport={'width': 1440, 'height': 900}, reduced_motion='no-preference')
         page.goto(url, wait_until='networkidle')
@@ -123,6 +161,8 @@ def run(browser, url, site, out):
             page.close()
 
     checks.run('문구와 파일 표', copy_and_table)
+    checks.run('견본 크기와 칸', sample_size)
+    checks.run('파일 줄 오른쪽 끝', download_alignment)
     checks.run('글자판 잉크 거리', glyph_ink)
     checks.run('가변 굵기 애니메이션', variable_animation)
     checks.run('430 배너와 파일 표', mobile_banner)

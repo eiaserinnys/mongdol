@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from measurements import Checks, ink_grid, load_builder, neighbor_pairs, new_page, word_shape
 
@@ -76,6 +76,25 @@ def run(browser, url, site, out):
                 assert page.locator('picture.banner img').get_attribute('alt') == BANNER_ALT
                 assert abs(values['box']['width'] - values['inner']) <= 1, f'{width}px 그림 {values["box"]["width"]:.1f} 안쪽 {values["inner"]:.1f}'
                 page.close()
+
+    def closed_holes():
+        for kind, ((width, height), _) in BANNER_SIZES.items():
+            _, masks, _ = builder.foreground_masks(font, kind)
+            ink = ImageChops.lighter(*masks)
+            filled = ink.point(lambda value: 255 if value >= 128 else 0)
+            ImageDraw.floodfill(filled, (0, 0), 255)
+            holes = ImageChops.invert(filled)
+            assert holes.getbbox(), f'{kind}: 닫힌 구멍 없음'
+            for scale in (1, 2):
+                size = (width // scale, height // scale)
+                inside = holes if scale == 1 else holes.resize(size, Image.Resampling.NEAREST)
+                glyph = ink if scale == 1 else ink.resize(size, Image.Resampling.LANCZOS)
+                clear = (np.asarray(inside) > 0) & (np.asarray(glyph.filter(ImageFilter.MaxFilter(3))) == 0)
+                for theme in ('light', 'dark'):
+                    path = site / 'images' / f'banner-{kind}-{theme}-{width // scale}.webp'
+                    with Image.open(path) as image:
+                        count = np.count_nonzero(np.asarray(image.getchannel('A'))[clear])
+                    assert count == 0, (path.name, int(count))
 
     def foreground():
         css = (site / 'style.css').read_text(encoding='utf-8')
@@ -181,7 +200,7 @@ def run(browser, url, site, out):
                             f'「{first.text}」(wght {first.wght}, ROND {first.rond})와 「{second.text}」(wght {second.wght}, ROND {second.rond})')
 
     for name, operation in (
-        ('열두 장', files), ('판과 테마', in_page), ('몽돌 글자와 띠', foreground), ('폭별 글자 크기', sizes),
+        ('열두 장', files), ('판과 테마', in_page), ('닫힌 구멍', closed_holes), ('몽돌 글자와 띠', foreground), ('폭별 글자 크기', sizes),
         ('보이는 어절 상자', words_in_image), ('이웃 쌍 근접 그림', pair_shot),
     ):
         checks.run(name, operation)

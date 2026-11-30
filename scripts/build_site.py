@@ -202,13 +202,17 @@ def foreground_masks(font_path, kind):
     layout = banner_foreground(font_path, kind)
     font = ImageFont.truetype(str(font_path), layout.em, layout_engine=ImageFont.Layout.BASIC)
     masks = []
-    halo = Image.new('L', (frame.width, frame.height))
     for (text, weight, rond), position in zip(BANNER_FOREGROUND, layout.positions):
         font.set_variation_by_axes([weight, rond])
-        mask = Image.new('L', halo.size)
+        mask = Image.new('L', (frame.width, frame.height))
         ImageDraw.Draw(mask).text(position, text, font=font, fill=255, anchor='ls')
-        ImageDraw.Draw(halo).text(position, text, font=font, fill=255, anchor='ls', stroke_width=layout.halo, stroke_fill=255)
         masks.append(mask)
+    filled = ImageChops.lighter(*masks).point(lambda value: 255 if value >= 128 else 0)
+    ImageDraw.floodfill(filled, (0, 0), 255)
+    halo = ImageChops.invert(filled)
+    for (text, weight, rond), position in zip(BANNER_FOREGROUND, layout.positions):
+        font.set_variation_by_axes([weight, rond])
+        ImageDraw.Draw(halo).text(position, text, font=font, fill=255, anchor='ls', stroke_width=layout.halo, stroke_fill=255)
     return layout, masks, halo
 
 
