@@ -1,6 +1,41 @@
 from measurements import Checks, new_page
 
 
+def scrollbar_run(browser, url):
+    checks = Checks('스크롤바')
+
+    def visible_scrollbar():
+        for theme in ('light', 'dark'):
+            for width in (360, 390, 430, 768, 1024, 1440, 1920):
+                page = new_page(browser, viewport={'width': width, 'height': 900}, color_scheme=theme)
+                page.goto(url, wait_until='networkidle')
+                values = page.evaluate('''() => {
+                  const root = document.documentElement;
+                  window.scrollTo(400, (root.scrollHeight - innerHeight) / 2);
+                  return {overflow: root.scrollWidth - root.clientWidth, x: scrollX,
+                          scrollbar: innerWidth - root.clientWidth};
+                }''')
+                assert values['scrollbar'] > 0 and values['overflow'] == 0 and values['x'] == 0, (width, theme, values)
+                for fraction in (.5, 1):
+                    page.evaluate('(fraction) => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * fraction)', fraction)
+                    result = page.evaluate('''() => {
+                      const root = document.documentElement, header = document.querySelector('.header-bar');
+                      const rect = header.getBoundingClientRect(), probe = document.createElement('div');
+                      probe.style.backgroundColor = getComputedStyle(root).getPropertyValue('--bg');
+                      document.body.append(probe); const bg = getComputedStyle(probe).backgroundColor; probe.remove();
+                      const points = [2, root.clientWidth / 2, root.clientWidth - 2].map(x => {
+                        const el = document.elementFromPoint(x, rect.top + rect.height / 2);
+                        return !!el && header.contains(el);
+                      });
+                      return {top: rect.top, points, color: getComputedStyle(header).backgroundColor, bg};
+                    }''')
+                    assert abs(result['top']) <= .5 and all(result['points']) and result['color'] == result['bg'], (width, theme, result)
+                page.close()
+
+    checks.run('가로 넘침과 고정 머리', visible_scrollbar)
+    return checks
+
+
 def run(browser, url, out):
     checks = Checks('머리 바')
 
@@ -12,11 +47,12 @@ def run(browser, url, out):
 
                 def measure():
                     result = page.evaluate('''() => {
-                      const header = document.querySelector('.header'), rect = header.getBoundingClientRect();
+                      const header = document.querySelector('.header-bar'), rect = header.getBoundingClientRect();
                       const probe = document.createElement('div');
                       probe.style.backgroundColor = getComputedStyle(document.documentElement).getPropertyValue('--bg');
                       document.body.append(probe); const bg = getComputedStyle(probe).backgroundColor; probe.remove();
-                      const points = [2, innerWidth / 2, innerWidth - 2].map(x => {
+                      const width = document.documentElement.clientWidth;
+                      const points = [2, width / 2, width - 2].map(x => {
                         const el = document.elementFromPoint(x, rect.top + rect.height / 2);
                         return !!el && header.contains(el);
                       });
@@ -44,19 +80,19 @@ def run(browser, url, out):
                 target = link.get_attribute('href')
                 link.click()
                 heading = page.locator(f'{target} h2').bounding_box()
-                bottom = page.locator('.header').bounding_box()['height']
+                bottom = page.locator('.header-bar').bounding_box()['height']
                 assert heading['y'] >= bottom - .5, (width, target, heading['y'], bottom)
             for selector in ('#try-text', '#copy-css', '.download-table tbody td a'):
                 page.evaluate('window.scrollTo(0, 0)')
                 target = page.locator(selector).first
                 target.focus()
-                assert target.bounding_box()['y'] >= page.locator('.header').bounding_box()['height'] - .5, (width, selector)
+                assert target.bounding_box()['y'] >= page.locator('.header-bar').bounding_box()['height'] - .5, (width, selector)
             for previous, selector in (('.glyph:last-child', '#try-text'), ('#weight', '#copy-css')):
                 page.locator(previous).focus()
                 page.keyboard.press('Tab')
                 target = page.locator(selector)
                 assert target.evaluate('el => document.activeElement === el'), (width, selector, 'Tab 초점')
-                assert target.bounding_box()['y'] >= page.locator('.header').bounding_box()['height'] - .5, (width, selector, '가려진 초점')
+                assert target.bounding_box()['y'] >= page.locator('.header-bar').bounding_box()['height'] - .5, (width, selector, '가려진 초점')
             page.close()
 
     checks.run('스크롤과 배경', sticky)

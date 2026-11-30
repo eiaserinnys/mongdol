@@ -122,7 +122,7 @@ def operations(out, suites, command):
     rows = [
         ('14 누른 뒤 초점', result('조작 조작 흐름', '머리 바 메뉴와 초점'), '다시 시도 뒤 글 칸에 초점이 돌아오고, 메뉴와 초점 이동 때 머리 바가 대상을 가리지 않는다.'),
         ('15 Tab과 Esc', result('조작 조작 흐름', '5차 문구와 파일 표', '머리 바 메뉴와 초점'), '굵기 슬라이더 다음 Tab이 복사 단추로 가고, 파일 표의 Tab은 다음 칸으로 간다. 글자판은 Enter와 Space, 터치로 켜고 끈다.'),
-        ('16 최소 폭', result('새 200자', '새 9×9 표', '새 머리 한 줄', '머리 바 스크롤과 배경', '5차 문구와 파일 표', '5차 견본 크기와 칸', '5차 파일 줄 오른쪽 끝', '장면 장면 360 light', '장면 장면 360 dark'),
+        ('16 최소 폭', result('새 200자', '새 9×9 표', '새 머리 한 줄', '머리 바 스크롤과 배경', '스크롤바 가로 넘침과 고정 머리', '5차 문구와 파일 표', '5차 견본 크기와 칸', '5차 파일 줄 오른쪽 끝', '장면 장면 360 light', '장면 장면 360 dark'),
          '360px에서 파일 표만 가로로 밀리며 둥글기 머리는 남고, 견본과 파일 링크가 잘리거나 겹치지 않는다.'),
         ('17 오류', result('1차 1 안내 줄과 진행 막대', '2차 1 단서와 상태 높이', '장면 장면 1440 light'),
          '전체 글꼴 요청을 끊으면 글 칸 아래 같은 높이의 안내 줄이 실패 안내와 다시 시도로 바뀐다.'),
@@ -166,6 +166,9 @@ def main():
             flow = Checks('조작')
             flow.run('조작 흐름', lambda: interaction(browser, url, args.out))
             suites += [scene_checks, flow]
+            browser.close()
+            browser = playwright.chromium.launch(ignore_default_args=['--hide-scrollbars'])
+            suites.append(header_checks.scrollbar_run(browser, url))
             browser.close()
     finally:
         server.shutdown()
