@@ -34,6 +34,8 @@ class BannerFrame(NamedTuple):
     height: int
     em: int
     start: int
+    across: float = 1 / 3
+    line_shift: int = BANNER_LINE_SHIFT
 
 
 class BannerWord(NamedTuple):
@@ -58,8 +60,10 @@ class BannerForeground(NamedTuple):
 BANNER_FRAMES = {
     'wide': BannerFrame(2400, 800, 130, 0),
     'mid': BannerFrame(2000, 1000, 156, 0),
-    'narrow': BannerFrame(1200, 900, 176, 9),
+    'narrow': BannerFrame(1200, 900, 176, 9, line_shift=6),
 }
+OG_FRAME = BannerFrame(1200, 630, 94, 0, across=1 / 2)
+FRAMES = {**BANNER_FRAMES, 'og': OG_FRAME}
 
 
 class PageText(HTMLParser):
@@ -107,7 +111,7 @@ def rotated_box(ink, x, y, side, frame):
 
 
 def banner_words(font_path, kind):
-    frame = BANNER_FRAMES[kind]
+    frame = FRAMES[kind]
     foreground = banner_foreground(font_path, kind)
     left, top, right, bottom = foreground.box
     blocked = (left - foreground.halo, top - foreground.halo, right + foreground.halo, bottom + foreground.halo)
@@ -119,8 +123,7 @@ def banner_words(font_path, kind):
     while (y := frame.em * (1 + line * BANNER_LINE_HEIGHT)) <= side + frame.em:
         x, index = 0.0, 0
         while x <= side:
-            shift = 6 if kind == 'narrow' else BANNER_LINE_SHIFT
-            text = texts[(frame.start + line * shift + index) % len(texts)]
+            text = texts[(frame.start + line * frame.line_shift + index) % len(texts)]
             wght, rond = BANNER_STYLES[(frame.start + line * BANNER_STYLE_SHIFT + index) % len(BANNER_STYLES)]
             font.set_variation_by_axes([wght, rond])
             box = rotated_box(font.getbbox(text, anchor='ls'), x, y, side, frame)
@@ -139,7 +142,7 @@ def banner_words(font_path, kind):
 
 
 def banner_mask(font_path, kind, words):
-    frame = BANNER_FRAMES[kind]
+    frame = FRAMES[kind]
     font = banner_font(font_path, frame)
     side = banner_side(frame)
     canvas = Image.new('L', (side, side), 0)
@@ -151,20 +154,20 @@ def banner_mask(font_path, kind, words):
     return canvas.rotate(BANNER_ANGLE, resample=Image.Resampling.BICUBIC).crop((left, top, left + frame.width, top + frame.height))
 
 
-def ink_colors(css):
-    colors = re.findall(r'--ink:\s*(#[0-9a-fA-F]{6})', css)
+def theme_colors(css, token):
+    colors = re.findall(rf'--{token}:\s*(#[0-9a-fA-F]{{6}})', css)
     if len(colors) != 2:
-        raise ValueError(f'style.css의 --ink는 밝은 테마와 어두운 테마 두 개여야 합니다: {colors}')
+        raise ValueError(f'style.css의 --{token}는 밝은 테마와 어두운 테마 두 개여야 합니다: {colors}')
     return dict(zip(('light', 'dark'), colors))
 
 
 def banner_colors(css):
-    return {theme: (ink, accent) for (theme, ink), accent in
-            zip(ink_colors(css).items(), re.findall(r'--accent:\s*(#[0-9a-fA-F]{6})', css))}
+    inks, accents = theme_colors(css, 'ink'), theme_colors(css, 'accent')
+    return {theme: (inks[theme], accents[theme]) for theme in inks}
 
 
 def banner_foreground(font_path, kind):
-    frame = BANNER_FRAMES[kind]
+    frame = FRAMES[kind]
 
     def dimensions(em):
         font = ImageFont.truetype(str(font_path), em, layout_engine=ImageFont.Layout.BASIC)
@@ -191,14 +194,14 @@ def banner_foreground(font_path, kind):
         else:
             high = em - 1
     box, origins = dimensions(low)
-    x = round(frame.width / 3 - (box[0] + box[2]) / 2)
+    x = round(frame.width * frame.across - (box[0] + box[2]) / 2)
     y = round(frame.height / 2 - (box[1] + box[3]) / 2)
     box = (round(x + box[0]), round(y + box[1]), round(x + box[2]), round(y + box[3]))
     return BannerForeground(low, round(low * .04), box, tuple((round(x + origin), y) for origin in origins))
 
 
 def foreground_masks(font_path, kind):
-    frame = BANNER_FRAMES[kind]
+    frame = FRAMES[kind]
     layout = banner_foreground(font_path, kind)
     font = ImageFont.truetype(str(font_path), layout.em, layout_engine=ImageFont.Layout.BASIC)
     masks = []
@@ -216,29 +219,42 @@ def foreground_masks(font_path, kind):
     return layout, masks, halo
 
 
+def banner_layers(font_path, kind):
+    background = banner_mask(font_path, kind, banner_words(font_path, kind))
+    _, masks, halo = foreground_masks(font_path, kind)
+    return ImageChops.subtract(background, halo).point(lambda value: round(value * BANNER_OPACITY)), masks
+
+
+def paint(image, masks, colors):
+    for mask, color in zip(masks, colors):
+        layer = Image.new('RGBA', mask.size, color)
+        layer.putalpha(mask)
+        image.alpha_composite(layer)
+    return image
+
+
 def build_banners(font_path, css, images):
     images.mkdir(parents=True, exist_ok=True)
     colors = banner_colors(css)
     for kind, frame in BANNER_FRAMES.items():
-        background = banner_mask(font_path, kind, banner_words(font_path, kind))
-        _, masks, halo = foreground_masks(font_path, kind)
-        background = ImageChops.subtract(background, halo).point(lambda value: round(value * BANNER_OPACITY))
+        background, masks = banner_layers(font_path, kind)
         for theme, (ink, accent) in colors.items():
             image = Image.new('RGBA', background.size, accent)
             image.putalpha(background)
-            for mask, color in zip(masks, (accent, ink)):
-                layer = Image.new('RGBA', mask.size, color)
-                layer.putalpha(mask)
-                image.alpha_composite(layer)
+            paint(image, masks, (accent, ink))
             size = (frame.width // 2, frame.height // 2)
             reduced = Image.new('RGBA', size, accent)
             reduced.putalpha(background.resize(size, Image.Resampling.LANCZOS))
-            for mask, color in zip(masks, (accent, ink)):
-                layer = Image.new('RGBA', size, color)
-                layer.putalpha(mask.resize(size, Image.Resampling.LANCZOS))
-                reduced.alpha_composite(layer)
+            paint(reduced, [mask.resize(size, Image.Resampling.LANCZOS) for mask in masks], (accent, ink))
             for rendered in (image, reduced):
                 rendered.save(images / f'banner-{kind}-{theme}-{rendered.width}.webp', lossless=True, method=6)
+
+
+def build_og(font_path, css, path):
+    background, masks = banner_layers(font_path, 'og')
+    ink, accent = banner_colors(css)['light']
+    image = Image.new('RGBA', background.size, theme_colors(css, 'bg')['light'])
+    paint(image, (background, *masks), (accent, accent, ink)).convert('RGB').save(path, optimize=True)
 
 
 def build(dist, out):
@@ -256,7 +272,9 @@ def build(dist, out):
     for name in INPUT_FILES:
         if name.endswith('.woff2'):
             shutil.copy2(dist / name, fonts / name)
-    build_banners(dist / 'MongdolVariable.ttf', (out / 'style.css').read_text(encoding='utf-8'), out / 'images')
+    css = (out / 'style.css').read_text(encoding='utf-8')
+    build_banners(dist / 'MongdolVariable.ttf', css, out / 'images')
+    build_og(dist / 'MongdolVariable.ttf', css, out / 'og.png')
     page = PageText()
     page.feed((out / 'index.html').read_text(encoding='utf-8'))
     page.characters.update('복사됨 복사 실패 코드를 선택해 복사하세요.')
