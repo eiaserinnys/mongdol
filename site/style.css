@@ -1,14 +1,14 @@
 @font-face { font-family: MongdolSubset; src: url('fonts/Mongdol-subset.woff2') format('woff2'); font-weight: 45 930; font-style: normal; font-display: swap; }
 :root {
   color-scheme: light dark;
-  --bg: #f4f1e9; --surface: #e8e4d8; --ink: #202d27; --muted: #506157; --accent: #a84728; --accent-ink: #fffaf2; --line: #a4aea1; --focus: #b34929;
+  --bg: #fafdff; --surface: #e1f1fc; --ink: #143049; --muted: #4b6479; --accent: #0b78c2; --accent-ink: #ffffff; --line: #bcd6ea; --focus: #0b78c2; --sun: #ffd23f; --sun-ink: #143049;
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px; --space-16: 64px; --space-24: 96px;
   --radius-root: 24px; --radius-floor: 12px; --radius-mark: 4px; --radius-pill: 999px;
   --type-meta: 13px; --type-body: 16px; --type-lead: 20px; --type-section: clamp(32px, 4vw, 56px); --type-try: clamp(36px, 6vw, 88px); --type-glyph: clamp(44px, 6vw, 80px); --type-cell: clamp(20px, 4.4vw, 64px);
   --progress-width: 160px; --border-width: 1px; --focus-width: 2px; --header-height: 88px; --header-height-small: 72px; --brand-size: 24px; --button-height: 48px; --status-height: 36px;
   --content-width: 1320px; --round: 100; --weight: 650;
 }
-@media (prefers-color-scheme: dark) { :root { --bg: #17231e; --surface: #26362d; --ink: #f1eee4; --muted: #c0cdc0; --accent: #f2a17e; --accent-ink: #17231e; --line: #748579; --focus: #ffb18f; } }
+@media (prefers-color-scheme: dark) { :root { --bg: #0f2236; --surface: #183a58; --ink: #f4f9fd; --muted: #b0c8dc; --accent: #8fd0ff; --accent-ink: #0f2236; --line: #3a5a78; --focus: #ffd84d; --sun: #ffd84d; --sun-ink: #0f2236; } }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-height) + var(--space-4)); }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: MongdolSubset, sans-serif; font-size: var(--type-body); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
@@ -21,7 +21,7 @@ button, .button, nav a, .brand { user-select: none; }
 .header-bar { position: sticky; top: 0; z-index: 10; background: var(--bg); }
 .header { min-height: var(--header-height); display: flex; align-items: center; gap: var(--space-12); border-bottom: var(--border-width) solid var(--line); }
 .brand { display: inline-flex; align-items: center; gap: var(--space-2); font-weight: 750; text-decoration: none; white-space: nowrap; }
-.brand-mark { display: block; width: var(--brand-size); height: var(--brand-size); background: var(--accent); border-radius: 45% 55% 62% 38%; transform: rotate(-20deg); }
+.brand-mark { display: block; width: var(--brand-size); height: var(--brand-size); background: var(--sun); border-radius: 45% 55% 62% 38%; transform: rotate(-20deg); }
 nav { display: flex; align-items: center; gap: var(--space-8); }
 nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
 nav a:hover { color: var(--ink); }
@@ -42,7 +42,7 @@ nav { margin-left: auto; }
 .font-status button { color: inherit; border: 0; padding: 0; background: transparent; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-8); }
 .button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--button-height); padding: var(--space-3) var(--space-6); border-radius: var(--radius-pill); text-decoration: none; font-weight: 650; white-space: nowrap; }
-.primary { background: var(--ink); color: var(--bg); }
+.primary { background: var(--sun); color: var(--sun-ink); }
 .secondary { box-shadow: inset 0 0 0 var(--border-width) var(--line); }
 .button:hover { background: var(--accent); color: var(--accent-ink); }
 .controls { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8) var(--space-16); margin-top: var(--space-8); }
@@ -66,6 +66,7 @@ input[type='range'] { width: 100%; margin: 0; accent-color: var(--accent); curso
 .glyph-section { background: var(--surface); }
 .glyph-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-2); container-type: inline-size; }
 .glyph { aspect-ratio: 1; min-width: 0; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--bg); color: var(--ink); font-size: calc((100cqi - 6 * var(--space-2)) / 7 * .81); line-height: 1; font-variation-settings: 'wght' 650, 'ROND' 100; cursor: pointer; transition: font-variation-settings .25s; }
+.glyph[aria-pressed="true"] { background: var(--sun); color: var(--sun-ink); }
 .glyph[aria-pressed="true"], .glyph:not([data-toggled]):focus-visible { font-variation-settings: 'wght' 650, 'ROND' 0; }
 @media (hover: hover) { .glyph:not([data-toggled]):hover { font-variation-settings: 'wght' 650, 'ROND' 0; } }
 .code-panel { background: var(--surface); padding: var(--space-6); border-radius: var(--radius-root); }
@@ -84,8 +85,8 @@ h3 { font-size: var(--type-lead); margin: 0 0 var(--space-6); }
 .download-table th:first-child { width: 48px; text-align: left; }
 .download-table thead th:nth-child(2) { width: 80px; }
 .download-table tbody th, .download-table td { border-top: var(--border-width) solid var(--line); }
-.download-table a { display: flex; min-width: 44px; min-height: 64px; flex-direction: column; align-items: center; justify-content: center; text-decoration: none; white-space: nowrap; font-size: var(--type-meta); }
-.download-table a:hover { color: var(--accent); }
+.download-table a { border-radius: calc(var(--radius-floor) + var(--space-1)); display: flex; min-width: 44px; min-height: 64px; flex-direction: column; align-items: center; justify-content: center; text-decoration: none; white-space: nowrap; font-size: var(--type-meta); }
+@media (hover: hover) { .download-table a:hover { background: var(--sun); color: var(--sun-ink); box-shadow: inset 0 0 0 var(--space-1) var(--bg); } }
 .download-sample, .variable-sample { font-size: clamp(20px, (100cqi - 128px) / 9 * .36, 32px); line-height: 1.3; }
 .variable-sample span { animation: variable-weight 3.6s ease-in-out infinite; }
 @keyframes variable-weight { 0%, 100% { font-weight: 100; } 50% { font-weight: 900; } }

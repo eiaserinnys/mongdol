@@ -63,6 +63,49 @@ def scenes(browser, url, out, checks):
             checks.run(f'장면 {width} {theme}', scene)
 
 
+def colors(browser, url, out):
+    expected = {
+        'light': '#fafdff #e1f1fc #143049 #4b6479 #0b78c2 #ffffff #bcd6ea #0b78c2 #ffd23f #143049'.split(),
+        'dark': '#0f2236 #183a58 #f4f9fd #b0c8dc #8fd0ff #0f2236 #3a5a78 #ffd84d #ffd84d #0f2236'.split(),
+    }
+    keys = 'bg surface ink muted accent accent-ink line focus sun sun-ink'.split()
+    for theme in expected:
+        for width in (1440, 390):
+            page = new_page(browser, viewport={'width': width, 'height': 900}, color_scheme=theme)
+            page.goto(url, wait_until='networkidle')
+            values = page.evaluate("keys => keys.map(k => getComputedStyle(document.documentElement).getPropertyValue('--' + k).trim())", keys)
+            assert values == expected[theme], (theme, values)
+            rgb = lambda h: 'rgb(' + ', '.join(str(int(h[i:i+2], 16)) for i in (1, 3, 5)) + ')'
+            palette = dict(zip(keys, map(rgb, values)))
+            def style(locator, prop): return locator.evaluate('(el, prop) => getComputedStyle(el)[prop]', prop)
+            assert style(page.locator('.brand-mark').first, 'backgroundColor') == palette['sun']
+            button = page.locator('.primary').first
+            assert (style(button, 'backgroundColor'), style(button, 'color')) == (palette['sun'], palette['sun-ink'])
+            button.hover()
+            assert (style(button, 'backgroundColor'), style(button, 'color')) == (palette['accent'], palette['accent-ink'])
+            if width == 1440: page.screenshot(path=str(out / f'{width}-{theme}-primary-hover.png'))
+            glyph = page.locator('.glyph').first
+            glyph.click()
+            assert (style(glyph, 'backgroundColor'), style(glyph, 'color')) == (palette['sun'], palette['sun-ink'])
+            assert style(page.locator('.glyph').nth(1), 'backgroundColor') == palette['bg']
+            cell = page.locator('.download-table a').first
+            before = cell.bounding_box()
+            cell.hover()
+            after = cell.bounding_box()
+            assert (style(cell, 'backgroundColor'), style(cell, 'color')) == (palette['sun'], palette['sun-ink'])
+            assert abs(before['width'] - after['width']) <= 1 and abs(before['height'] - after['height']) <= 1
+            if width == 1440 and theme == 'light': page.screenshot(path=str(out / '1440-light-cell-hover.png'))
+            page.close()
+    context = browser.new_context(viewport={'width': 390, 'height': 900}, has_touch=True, is_mobile=True)
+    page = context.new_page()
+    page.goto(url, wait_until='networkidle')
+    assert not page.evaluate("matchMedia('(hover: hover)').matches")
+    cell = page.locator('.download-table a').first
+    cell.hover()
+    assert cell.evaluate("el => getComputedStyle(el).backgroundColor") == 'rgba(0, 0, 0, 0)'
+    context.close()
+
+
 def interaction(browser, url, out):
     page = new_page(browser, viewport={'width': 360, 'height': 900}, color_scheme='dark')
     held = []
@@ -165,6 +208,7 @@ def main():
             scenes(browser, url, args.out, scene_checks)
             flow = Checks('조작')
             flow.run('조작 흐름', lambda: interaction(browser, url, args.out))
+            flow.run('색상', lambda: colors(browser, url, args.out))
             suites += [scene_checks, flow]
             browser.close()
             browser = playwright.chromium.launch(ignore_default_args=['--hide-scrollbars'])

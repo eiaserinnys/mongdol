@@ -137,7 +137,7 @@ def test_banner_foreground_values():
     assert builder.BANNER_FOREGROUND == (('몽', 930, 100), ('돌', 930, 0))
     assert .2 <= builder.BANNER_OPACITY <= .4
     css = (ROOT / 'site/style.css').read_text(encoding='utf-8')
-    assert builder.banner_colors(css) == {'light': ('#202d27', '#a84728'), 'dark': ('#f1eee4', '#f2a17e')}
+    assert builder.banner_colors(css) == {'light': ('#143049', '#0b78c2'), 'dark': ('#f4f9fd', '#8fd0ff')}
     for kind, frame in builder.BANNER_FRAMES.items():
         layout = builder.banner_foreground(DIST / 'MongdolVariable.ttf', kind)
         assert layout == builder.banner_foreground(DIST / 'MongdolVariable.ttf', kind)
@@ -186,3 +186,28 @@ def test_banner_drawn_values():
 def test_weight_matrix_cells(built):
     _, page = built
     assert page.cells == MATRIX
+
+
+def test_color_tokens_and_specimen():
+    css = (ROOT / 'site/style.css').read_text()
+    expected = [dict(zip(('bg', 'surface', 'ink', 'muted', 'accent', 'accent-ink', 'line', 'focus', 'sun', 'sun-ink'), values.split())) for values in (
+        '#fafdff #e1f1fc #143049 #4b6479 #0b78c2 #ffffff #bcd6ea #0b78c2 #ffd23f #143049',
+        '#0f2236 #183a58 #f4f9fd #b0c8dc #8fd0ff #0f2236 #3a5a78 #ffd84d #ffd84d #0f2236')]
+    for key in expected[0]:
+        assert re.findall(r'--' + key + r':\s*(#[0-9a-fA-F]{6})', css) == [theme[key] for theme in expected]
+    def luminance(value):
+        channels = [int(value[i:i+2], 16) / 255 for i in (1, 3, 5)]
+        channels = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in channels]
+        return sum(a*b for a, b in zip(channels, (.2126, .7152, .0722)))
+    for theme in expected:
+        for a, b, minimum in [('ink', 'bg', 4.5), ('ink', 'surface', 4.5), ('muted', 'bg', 4.5), ('muted', 'surface', 4.5), ('accent', 'bg', 4.5), ('sun-ink', 'sun', 4.5), ('accent-ink', 'accent', 4.5), ('focus', 'bg', 3), ('focus', 'surface', 3)]:
+            x, y = sorted((luminance(theme[a]), luminance(theme[b])))
+            assert (y + .05) / (x + .05) >= minimum
+    import specimen
+    colors = specimen.light_colors()
+    assert all(colors[k] == expected[0][k] for k in ('bg', 'muted', 'accent', 'ink'))
+    image = Image.open(ROOT / 'docs/specimen.png').convert('RGB')
+    def rgb(value): return tuple(bytes.fromhex(value[1:]))
+    assert all(image.getpixel(p) == rgb(colors['bg']) for p in ((0, 0), (image.width-1, 0), (0, image.height-1), (image.width-1, image.height-1)))
+    pixels = set(image.get_flattened_data())
+    assert rgb(colors['accent']) in pixels and rgb(colors['ink']) in pixels
