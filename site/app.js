@@ -1,7 +1,6 @@
-const root = document.documentElement;
 const roundness = document.querySelector('#roundness');
 const weight = document.querySelector('#weight');
-const hero = document.querySelector('#hero-text');
+const tryText = document.querySelector('#try-text');
 const loading = document.querySelector('#font-loading');
 const hint = document.querySelector('#font-hint');
 const progress = document.querySelector('#font-progress');
@@ -9,27 +8,14 @@ const percent = document.querySelector('#font-percent');
 const error = document.querySelector('#font-error');
 let fullFontReady = false;
 let fullFontLoading = false;
-let animation;
-let axisTouched = false;
 
 function setAxis(input, property, output) {
-  root.style.setProperty(property, input.value);
+  tryText.style.setProperty(property, input.value);
   document.querySelector(output).value = input.value;
 }
 
-function resizeHero() {
-  hero.style.height = 'auto';
-  hero.style.height = `${hero.scrollHeight}px`;
-}
-
-roundness.addEventListener('input', () => {
-  axisTouched = true;
-  cancelAnimationFrame(animation);
-  setAxis(roundness, '--round', '#round-value');
-});
+roundness.addEventListener('input', () => setAxis(roundness, '--round', '#round-value'));
 weight.addEventListener('input', () => setAxis(weight, '--weight', '#weight-value'));
-hero.addEventListener('input', resizeHero);
-window.addEventListener('resize', resizeHero);
 
 async function loadFullFont() {
   if (fullFontReady || fullFontLoading) return;
@@ -62,8 +48,7 @@ async function loadFullFont() {
     await face.load();
     document.fonts.add(face);
     fullFontReady = true;
-    hero.dataset.font = 'ready';
-    resizeHero();
+    tryText.dataset.font = 'ready';
   } catch {
     error.hidden = false;
   } finally {
@@ -72,10 +57,11 @@ async function loadFullFont() {
     fullFontLoading = false;
   }
 }
-hero.addEventListener('focus', loadFullFont);
+tryText.addEventListener('focus', loadFullFont);
+tryText.addEventListener('input', loadFullFont);
 document.querySelector('#retry-font').addEventListener('click', async () => {
   await loadFullFont();
-  if (fullFontReady) hero.focus();
+  if (fullFontReady) tryText.focus();
 });
 
 document.querySelectorAll('.glyph').forEach(glyph => {
@@ -122,27 +108,3 @@ copyButton.addEventListener('click', async () => {
     copyError.hidden = true;
   }, 2500);
 });
-
-async function revealHero() {
-  const font = document.fonts.load('650 24px MongdolSubset', '몽돌').then(() => true, () => false);
-  const ready = await Promise.race([font, new Promise(resolve => setTimeout(() => resolve(false), 3000))]);
-  const animate = ready && !axisTouched && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (animate) {
-    roundness.value = 0;
-    setAxis(roundness, '--round', '#round-value');
-  }
-  root.classList.remove('font-pending');
-  resizeHero();
-  if (!animate) return;
-  const start = performance.now() + 500;
-  const advance = now => {
-    if (axisTouched) return;
-    const value = Math.max(0, Math.min((now - start) / 1600, 1));
-    roundness.value = Math.round(100 * (1 - (1 - value) ** 3));
-    setAxis(roundness, '--round', '#round-value');
-    if (value < 1) animation = requestAnimationFrame(advance);
-  };
-  animation = requestAnimationFrame(advance);
-}
-resizeHero();
-revealHero();

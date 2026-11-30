@@ -1,6 +1,64 @@
+import importlib.util
 from collections import Counter
+from pathlib import Path
 
+import numpy
 from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+TIMEOUT_MS = 10000
+
+
+class Checks:
+    def __init__(self, label):
+        self.label = label
+        self.failures = []
+
+    def run(self, name, operation):
+        try:
+            operation()
+            print(f'{self.label} 통과: {name}', flush=True)
+        except Exception as exc:
+            reason = ' '.join(str(exc).split())[:400] or type(exc).__name__
+            self.failures.append(f'{self.label} {name}: {reason}')
+            print(f'{self.label} 실패: {name}: {reason}', flush=True)
+
+
+def new_page(browser, **options):
+    options.setdefault('reduced_motion', 'reduce')
+    page = browser.new_page(**options)
+    page.set_default_timeout(TIMEOUT_MS)
+    return page
+
+
+def load_builder():
+    spec = importlib.util.spec_from_file_location('build_site', ROOT / 'scripts/build_site.py')
+    builder = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(builder)
+    return builder
+
+
+def ink_grid(image, cells):
+    alpha = image.getchannel('A')
+    ratios = []
+    for row in range(cells):
+        for column in range(cells):
+            box = (image.width * column // cells, image.height * row // cells, image.width * (column + 1) // cells, image.height * (row + 1) // cells)
+            values = alpha.crop(box).get_flattened_data()
+            ratios.append(sum(value >= 128 for value in values) / len(values))
+    return ratios
+
+
+def line_pitch(image, angle):
+    alpha = image.getchannel('A').rotate(-angle, resample=Image.Resampling.BICUBIC)
+    width, height = alpha.size
+    rows = numpy.asarray(alpha.crop((width // 4, height // 4, width * 3 // 4, height * 3 // 4)), dtype=float).sum(axis=1)
+    rows -= rows.mean()
+    lags = range(8, len(rows) // 2)
+    scores = [float(numpy.dot(rows[:-lag], rows[lag:])) / (len(rows) - lag) for lag in lags]
+    floor = max(scores) / 2
+    return next(lags[index] for index in range(1, len(scores) - 1)
+                if scores[index] >= floor and scores[index] >= scores[index - 1] and scores[index] >= scores[index + 1])
 
 
 def contrast(image_path, box):
@@ -24,8 +82,8 @@ def layout_problems(page):
     return page.evaluate('''() => {
       const problems = [];
       if (document.documentElement.scrollWidth > innerWidth) problems.push('가로 넘침');
-      const edges = [...document.querySelectorAll('.header, .hero, #weights, #glyphs .wrap, #use, .footer')].map(el => el.getBoundingClientRect());
-      if (edges.length !== 6 || edges.some(r => Math.abs(r.left - edges[0].left) > 1 || Math.abs(r.right - edges[0].right) > 1)) problems.push('화면 가장자리 정렬');
+      const edges = [...document.querySelectorAll('.header, .hero, #weights, #glyphs .wrap, #try, #use, .footer')].map(el => el.getBoundingClientRect());
+      if (edges.length !== 7 || edges.some(r => Math.abs(r.left - edges[0].left) > 1 || Math.abs(r.right - edges[0].right) > 1)) problems.push('화면 가장자리 정렬');
       for (const el of document.querySelectorAll('body *')) {
         const style = getComputedStyle(el), rect = el.getBoundingClientRect();
         if (style.display === 'none' || style.visibility === 'hidden' || !rect.width || !rect.height) continue;
