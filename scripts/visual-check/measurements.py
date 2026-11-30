@@ -2,7 +2,6 @@ import importlib.util
 from collections import Counter
 from pathlib import Path
 
-import numpy
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -48,20 +47,6 @@ def ink_grid(image, cells):
             values = alpha.crop(box).get_flattened_data()
             ratios.append(sum(value >= 20 for value in values) / len(values))
     return ratios
-
-
-def line_pitch(image, angle):
-    alpha = image.getchannel('A').point(lambda value: value if value <= 102 else 0).rotate(-angle, resample=Image.Resampling.BICUBIC)
-    width, height = alpha.size
-    rows = numpy.asarray(alpha.crop((width // 4, height // 8, width * 3 // 4, height * 7 // 8)), dtype=float).sum(axis=1)
-    rows = numpy.convolve(rows - rows.mean(), numpy.ones(len(rows) // 20) / (len(rows) // 20), mode='same')
-    lags = range(8, len(rows) // 2)
-    scores = [float(numpy.dot(rows[:-lag], rows[lag:])) / (len(rows) - lag) for lag in lags]
-    floor = max(scores) / 2
-    peak = next(index for index in range(1, len(scores) - 1)
-                if scores[index] >= floor and scores[index] >= scores[index - 1] and scores[index] >= scores[index + 1])
-    before, top, after = scores[peak - 1:peak + 2]
-    return lags[peak] + (before - after) / (2 * (before - 2 * top + after))
 
 
 def word_shape(word):

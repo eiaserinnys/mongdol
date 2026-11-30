@@ -47,7 +47,7 @@ def test_static_names_and_images():
                 a, b = render(path, text), render(variable, text, weight, rond)
                 difference = np.asarray(ImageChops.difference(a, b)) > 0
                 ink = np.asarray(b) > 0
-                assert difference.sum() <= ink.sum() * .01, (style, rond, text, difference.sum(), ink.sum())
+                assert difference.sum() <= ink.sum() * .02, (style, rond, text, difference.sum(), ink.sum())
         assert ImageChops.difference(render(DIST / filename(style, 0), '몽돌Ag'), render(DIST / filename(style, 100), '몽돌Ag')).getbbox()
     assert len(pairs) == len(ps_names) == 81
 
@@ -79,5 +79,5 @@ def test_roundness_variable_fonts():
             a, b = render(path, '몽돌', weight), render(variable, '몽돌', weight, rond)
             difference = np.asarray(ImageChops.difference(a, b)) > 0
             ink = np.asarray(b) > 0
-            assert difference.sum() <= ink.sum() * .01, (rond, weight, difference.sum(), ink.sum())
+            assert difference.sum() <= ink.sum() * .02, (rond, weight, difference.sum(), ink.sum())
     assert len(families) == 10

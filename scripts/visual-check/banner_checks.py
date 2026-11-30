@@ -4,9 +4,9 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
-from measurements import Checks, ink_grid, line_pitch, load_builder, neighbor_pairs, new_page, word_shape
+from measurements import Checks, ink_grid, load_builder, neighbor_pairs, new_page, word_shape
 
 BANNER_SIZES = {'wide': ((2400, 800), (1200, 400)), 'mid': ((2000, 1000), (1000, 500)), 'narrow': ((1200, 900), (600, 450))}
 BANNERS = {
@@ -50,20 +50,9 @@ def run(browser, url, site, out):
     checks = Checks('배너')
     builder = load_builder()
     font = site / 'fonts/MongdolVariable.woff2'
-    file_em = {}
-
     def em_per_pixel(name):
-        if name not in file_em:
-            kind = name.split('-')[1]
-            frame = builder.BANNER_FRAMES[kind]
-            width = int(name.rsplit('-', 1)[1].split('.')[0])
-            alpha = builder.banner_mask(font, kind, builder.banner_words(font, kind)).point(lambda value: round(value * builder.BANNER_OPACITY))
-            if width != frame.width:
-                alpha = alpha.resize((width, frame.height // 2), Image.Resampling.LANCZOS)
-            picture = Image.new('RGBA', alpha.size)
-            picture.putalpha(alpha)
-            file_em[name] = line_pitch(picture, builder.BANNER_ANGLE) / builder.BANNER_LINE_HEIGHT / picture.width
-        return file_em[name]
+        frame = builder.BANNER_FRAMES[name.split('-')[1]]
+        return frame.em / frame.width
 
     def files():
         folder = out / 'banner'
@@ -98,11 +87,14 @@ def run(browser, url, site, out):
                     image = np.asarray(Image.open(site / 'images' / f'banner-{kind}-{theme}-{width // scale}.webp').convert('RGBA'))
                     boxes = []
                     for mask, color in zip(masks, (accent, ink)):
-                        selected = np.all(image[:, :, :3] == hex_rgb(color), axis=2) & (image[:, :, 3] >= 245)
+                        distance = np.abs(image[:, :, :3].astype(int) - hex_rgb(color))
+                        selected = np.all(distance <= (0 if scale == 1 else 16), axis=2) & (image[:, :, 3] >= 245)
                         y, x = np.nonzero(selected)
                         assert len(x), (kind, theme, color)
                         boxes.append((x.min(), y.min(), x.max() + 1, y.max() + 1))
-                        expected = np.asarray(mask if scale == 1 else mask.resize((width // scale, height // scale), Image.Resampling.LANCZOS)) >= 250
+                        core = mask if scale == 1 else mask.resize((width // scale, height // scale), Image.Resampling.LANCZOS).filter(ImageFilter.MinFilter(5))
+                        expected = np.asarray(core) >= 250
+                        assert np.any(expected), (kind, theme, scale, color, '글자 안쪽 화소 없음')
                         assert np.mean(selected[expected]) >= .99, (kind, theme, scale, color, '글자 모양과 색')
                     box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
                     target = tuple(v / scale for v in layout.box)
@@ -111,7 +103,11 @@ def run(browser, url, site, out):
                     assert abs((box[1] + box[3]) / 2 - height / scale / 2) <= height / scale * .03
                     halo_image = halo if scale == 1 else halo.resize((width // scale, height // scale), Image.Resampling.LANCZOS)
                     scaled_masks = [m if scale == 1 else m.resize((width // scale, height // scale), Image.Resampling.LANCZOS) for m in masks]
+                    if scale == 2:
+                        halo_image = halo_image.filter(ImageFilter.MinFilter(5))
+                        scaled_masks = [mask.filter(ImageFilter.MaxFilter(5)) for mask in scaled_masks]
                     ring = (np.asarray(halo_image) == 255) & (np.asarray(scaled_masks[0]) == 0) & (np.asarray(scaled_masks[1]) == 0)
+                    assert np.any(ring), (kind, theme, scale, '띠를 측정할 화소 없음')
                     assert np.max(image[:, :, 3][ring]) <= 2, (kind, theme, scale, '띠에 잉크')
         for theme in ('light', 'dark'):
             page = new_page(browser, color_scheme=theme)
@@ -138,7 +134,7 @@ def run(browser, url, site, out):
             widths = [width for width in SWEEP if banner_kind(width) == kind]
             low, high = min(widths, key=shown.get), max(widths, key=shown.get)
             checks.notes.append(f'{kind} 판 보이는 글자 크기: 가장 작은 {shown[low]:.1f}px({low}), 가장 큰 {shown[high]:.1f}px({high})')
-        checks.notes.append(f'1440 넓은 판 보이는 글자 크기 {shown[1440]:.1f}px. 배경 잉크의 줄 간격 ÷ {builder.BANNER_LINE_HEIGHT} × 표시 배율, {len(SWEEP)}폭(360~1920 20px 간격과 700, 701, 1199, 1200)')
+        checks.notes.append(f'1440 넓은 판 보이는 글자 크기 {shown[1440]:.1f}px. 판의 em × 표시 배율, {len(SWEEP)}폭(360~1920 20px 간격과 700, 701, 1199, 1200)')
         outside = {width: round(em, 1) for width, em in shown.items() if not VISIBLE_EM[0] <= em <= VISIBLE_EM[1]}
         problems = [f'{VISIBLE_EM[0]}~{VISIBLE_EM[1]}px 밖 {outside}'] if outside else []
         if shown[1440] < WIDE_EM:

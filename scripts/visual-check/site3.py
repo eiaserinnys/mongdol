@@ -13,7 +13,7 @@ def run(browser, url, site, out):
     checks = Checks('5차')
 
     def copy_and_table():
-        for width in (360, 768, 1024, 1440):
+        for width in (360, 390, 430, 700, 701, 767, 768, 1024, 1440, 1920):
             page = new_page(browser, viewport={'width': width, 'height': 900})
             page.goto(url, wait_until='networkidle')
             assert page.locator('#weights h2').inner_text() == '아홉 가지 굵기와 둥글기'
@@ -57,7 +57,7 @@ def run(browser, url, site, out):
             assert links.nth(1).evaluate('el => document.activeElement === el')
             if width >= 768:
                 assert wrapper.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
-            else:
+            elif width <= 700:
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 head = table.locator('tbody th').first
                 left = head.bounding_box()['x']
