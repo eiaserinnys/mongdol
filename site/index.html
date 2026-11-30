@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="ko" class="font-pending">
+<html lang="ko">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="뾰족하게도 둥글게도 쓰는 가변 글꼴, 몽돌.">
   <meta property="og:title" content="몽돌: 뾰족하게, 둥글게">
   <meta property="og:description" content="둥글기를 움직여 보는 가변 글꼴">
@@ -10,46 +11,58 @@
   <title>몽돌: 뾰족하게, 둥글게</title>
   <link rel="preload" href="fonts/Mongdol-subset.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
-  <noscript><style>.font-pending .hero-text { visibility: visible; }</style></noscript>
-  <script src="app.js" defer onerror="document.documentElement.classList.remove('font-pending')"></script>
+  <script src="app.js" defer></script>
 </head>
 <body>
   <header class="header wrap">
     <a class="brand" href="#top" aria-label="몽돌 처음으로"><span class="brand-mark" aria-hidden="true"></span><span>몽돌</span></a>
-    <nav aria-label="주요 메뉴"><a href="#weights">굵기</a><a href="#glyphs">글자판</a><a href="#use">쓰기</a></nav>
+    <nav aria-label="주요 메뉴"><a href="#weights">굵기</a><a href="#glyphs">글자판</a><a href="#try">써 보기</a><a href="#use">받기</a></nav>
   </header>
   <main id="top">
     <section class="hero wrap" aria-labelledby="hero-title">
-      <div class="hero-intro"><h1 id="hero-title">뾰족하게, 둥글게</h1></div>
-      <div class="hero-stage">
-        <textarea id="hero-text" class="hero-text" rows="1" maxlength="32" spellcheck="false" aria-label="직접 글자 써보기">몽돌</textarea>
-        <div class="font-status" aria-live="polite"><span id="font-hint">눌러서 직접 써 보세요.</span><div id="font-loading" hidden><span>글꼴 불러오는 중…</span><progress id="font-progress" aria-label="글꼴 불러오기"></progress><span id="font-percent"></span></div><span id="font-error" hidden>글꼴을 불러오지 못했어요. <button id="retry-font" type="button">다시 시도</button></span></div>
+      <picture class="banner">
+        <source media="(max-width: 700px) and (prefers-color-scheme: dark)" srcset="images/banner-narrow-dark-600.webp 600w, images/banner-narrow-dark-1200.webp 1200w" sizes="calc(100vw - 48px)" width="600" height="450">
+        <source media="(max-width: 700px)" srcset="images/banner-narrow-light-600.webp 600w, images/banner-narrow-light-1200.webp 1200w" sizes="calc(100vw - 48px)" width="600" height="450">
+        <source media="(max-width: 1199px) and (prefers-color-scheme: dark)" srcset="images/banner-mid-dark-1000.webp 1000w, images/banner-mid-dark-2000.webp 2000w" sizes="calc(100vw - 96px)" width="1000" height="500">
+        <source media="(max-width: 1199px)" srcset="images/banner-mid-light-1000.webp 1000w, images/banner-mid-light-2000.webp 2000w" sizes="calc(100vw - 96px)" width="1000" height="500">
+        <source media="(prefers-color-scheme: dark)" srcset="images/banner-wide-dark-1200.webp 1200w, images/banner-wide-dark-2400.webp 2400w" sizes="(min-width: 1416px) 1320px, calc(100vw - 96px)" width="1200" height="400">
+        <img src="images/banner-wide-light-1200.webp" srcset="images/banner-wide-light-1200.webp 1200w, images/banner-wide-light-2400.webp 2400w" sizes="(min-width: 1416px) 1320px, calc(100vw - 96px)" width="1200" height="400" alt="몽돌 소개 글을 여러 굵기와 둥글기로 되풀이해 쓴 그림" fetchpriority="high">
+      </picture>
+      <div class="hero-copy">
+        <h1 id="hero-title">뾰족하게, 둥글게</h1>
+        <p>몽돌은 굵기와 둥글기를 자유롭게 조절할 수 있는 폰트입니다.</p>
+        <p>몽돌은 <a href="https://github.com/orioncactus/pretendard">Pretendard</a>를 기반으로 만들어졌습니다.</p>
       </div>
-      <div class="hero-bottom">
-        <div class="controls">
-          <div class="control"><div class="control-label"><label for="roundness">둥글기 <span>ROND</span></label><output id="round-value" for="roundness">100</output></div><input id="roundness" type="range" min="0" max="100" value="100"><div class="range-ends"><span>뾰족하게</span><span>둥글게</span></div></div>
-          <div class="control"><div class="control-label"><label for="weight">굵기 <span>WGHT</span></label><output id="weight-value" for="weight">650</output></div><input id="weight" type="range" min="45" max="930" value="650"><div class="range-ends"><span>가늘게</span><span>굵게</span></div></div>
-        </div>
-        <div class="hero-copy"><div class="actions"><a class="button primary" href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol.zip">전체 받기 ↓</a><a class="button secondary" href="https://github.com/eiaserinnys/mongdol">GitHub ↗</a></div></div>
-      </div>
+      <div class="actions"><a class="button primary" href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol.zip">전체 받기 ↓</a><a class="button secondary" href="https://github.com/eiaserinnys/mongdol">GitHub ↗</a></div>
     </section>
     <section class="section weights wrap" id="weights"><div class="section-head"><h2>아홉 가지 굵기</h2></div>
-      <div class="weight-list">
-        <div class="weight-row"><span id="contrast-probe">Thin</span><p style="--sample-weight:100">매일의 문장에 새로운 표정</p></div>
-        <div class="weight-row"><span>ExtraLight</span><p style="--sample-weight:200">매일의 문장에 새로운 표정</p></div>
-        <div class="weight-row"><span>Light</span><p style="--sample-weight:300">매일의 문장에 새로운 표정</p></div>
-        <div class="weight-row"><span>Regular</span><p style="--sample-weight:400">매일의 문장에 새로운 표정</p></div>
-        <div class="weight-row"><span>Medium</span><p style="--sample-weight:500">매일의 문장에 새로운 표정</p></div>
-        <div class="weight-row"><span>SemiBold</span><p style="--sample-weight:600">매일의 문장에 새로운 표정</p></div>
-        <div class="weight-row"><span>Bold</span><p style="--sample-weight:700">매일의 문장에 새로운 표정</p></div>
-        <div class="weight-row"><span>ExtraBold</span><p style="--sample-weight:800">매일의 문장에 새로운 표정</p></div>
-        <div class="weight-row"><span>Black</span><p style="--sample-weight:900">매일의 문장에 새로운 표정</p></div>
+      <div class="matrix" role="img" aria-label="아홉 가지 굵기와 아홉 단계 둥글기로 쓴 돌">
+        <div class="matrix-grid" aria-hidden="true">
+          <span class="matrix-col" id="contrast-probe">둥글기</span><span class="matrix-col">0</span><span class="matrix-col">13</span><span class="matrix-col">25</span><span class="matrix-col">38</span><span class="matrix-col">50</span><span class="matrix-col">63</span><span class="matrix-col">75</span><span class="matrix-col">88</span><span class="matrix-col">100</span>
+          <span class="matrix-head"><span class="weight-name">Thin</span><span class="weight-number">100</span></span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:100;font-variation-settings:'ROND' 100">돌</span>
+          <span class="matrix-head"><span class="weight-name">ExtraLight</span><span class="weight-number">200</span></span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:200;font-variation-settings:'ROND' 100">돌</span>
+          <span class="matrix-head"><span class="weight-name">Light</span><span class="weight-number">300</span></span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:300;font-variation-settings:'ROND' 100">돌</span>
+          <span class="matrix-head"><span class="weight-name">Regular</span><span class="weight-number">400</span></span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:400;font-variation-settings:'ROND' 100">돌</span>
+          <span class="matrix-head"><span class="weight-name">Medium</span><span class="weight-number">500</span></span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:500;font-variation-settings:'ROND' 100">돌</span>
+          <span class="matrix-head"><span class="weight-name">SemiBold</span><span class="weight-number">600</span></span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:600;font-variation-settings:'ROND' 100">돌</span>
+          <span class="matrix-head"><span class="weight-name">Bold</span><span class="weight-number">700</span></span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:700;font-variation-settings:'ROND' 100">돌</span>
+          <span class="matrix-head"><span class="weight-name">ExtraBold</span><span class="weight-number">800</span></span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:800;font-variation-settings:'ROND' 100">돌</span>
+          <span class="matrix-head"><span class="weight-name">Black</span><span class="weight-number">900</span></span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 0">돌</span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 13">돌</span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 25">돌</span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 38">돌</span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 50">돌</span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 63">돌</span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 75">돌</span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 88">돌</span><span class="matrix-cell" style="font-weight:900;font-variation-settings:'ROND' 100">돌</span>
+        </div>
       </div>
     </section>
     <section class="section glyph-section" id="glyphs"><div class="wrap"><div class="section-head"><h2>하나씩 살펴보기</h2><p>글자를 누르면 뾰족하게.</p></div>
       <div class="glyph-grid" aria-label="글자 견본">
         <button class="glyph" type="button" aria-pressed="false">몽</button><button class="glyph" type="button" aria-pressed="false">돌</button><button class="glyph" type="button" aria-pressed="false">가</button><button class="glyph" type="button" aria-pressed="false">한</button><button class="glyph" type="button" aria-pressed="false">글</button><button class="glyph" type="button" aria-pressed="false">꽃</button><button class="glyph" type="button" aria-pressed="false">A</button><button class="glyph" type="button" aria-pressed="false">g</button><button class="glyph" type="button" aria-pressed="false">R</button><button class="glyph" type="button" aria-pressed="false">0</button><button class="glyph" type="button" aria-pressed="false">8</button><button class="glyph" type="button" aria-pressed="false">&amp;</button><button class="glyph" type="button" aria-pressed="false">?</button><button class="glyph" type="button" aria-pressed="false">@</button>
       </div></div>
+    </section>
+    <section class="section wrap try" id="try"><div class="section-head"><h2>직접 살펴보기</h2></div>
+      <textarea id="try-text" class="try-text" rows="2" maxlength="200" spellcheck="false" placeholder="여기에 써 보세요" aria-label="직접 글자 써보기">매일의 문장에 새로운 표정</textarea>
+      <div class="font-status" aria-live="polite"><span id="font-hint">눌러서 직접 써 보세요.</span><div id="font-loading" hidden><span>글꼴 불러오는 중…</span><progress id="font-progress" aria-label="글꼴 불러오기"></progress><span id="font-percent"></span></div><span id="font-error" hidden>글꼴을 불러오지 못했어요. <button id="retry-font" type="button">다시 시도</button></span></div>
+      <div class="controls">
+        <div class="control"><div class="control-label"><label for="roundness">둥글기 <span>ROND</span></label><output id="round-value" for="roundness">100</output></div><input id="roundness" type="range" min="0" max="100" value="100"><div class="range-ends"><span>뾰족하게</span><span>둥글게</span></div></div>
+        <div class="control"><div class="control-label"><label for="weight">굵기 <span>WGHT</span></label><output id="weight-value" for="weight">650</output></div><input id="weight" type="range" min="45" max="930" value="650"><div class="range-ends"><span>가늘게</span><span>굵게</span></div></div>
+      </div>
     </section>
     <section class="section wrap use" id="use"><div class="section-head"><h2>어디서든 몽돌</h2></div>
       <div class="code-panel"><div class="code-head"><span>CSS</span><span id="copy-error" hidden>코드를 선택해 복사하세요.</span><button id="copy-css" type="button" aria-label="CSS 복사" aria-live="polite">복사</button></div><pre><code id="css-code">@font-face {
