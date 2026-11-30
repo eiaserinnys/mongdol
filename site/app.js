@@ -3,6 +3,7 @@ const roundness = document.querySelector('#roundness');
 const weight = document.querySelector('#weight');
 const hero = document.querySelector('#hero-text');
 const loading = document.querySelector('#font-loading');
+const hint = document.querySelector('#font-hint');
 const progress = document.querySelector('#font-progress');
 const percent = document.querySelector('#font-percent');
 const error = document.querySelector('#font-error');
@@ -33,6 +34,7 @@ window.addEventListener('resize', resizeHero);
 async function loadFullFont() {
   if (fullFontReady || fullFontLoading) return;
   fullFontLoading = true;
+  hint.hidden = true;
   loading.hidden = false;
   error.hidden = true;
   progress.removeAttribute('value');
@@ -66,6 +68,7 @@ async function loadFullFont() {
     error.hidden = false;
   } finally {
     loading.hidden = true;
+    hint.hidden = !error.hidden;
     fullFontLoading = false;
   }
 }

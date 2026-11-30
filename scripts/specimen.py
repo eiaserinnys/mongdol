@@ -9,7 +9,8 @@ def main():
     parser.add_argument('--font', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
     args = parser.parse_args()
-    image = Image.new('RGB', (1200, 630), '#f4f1e9')
+    width, height = 1200, 630
+    image = Image.new('RGB', (width, height), '#f4f1e9')
     draw = ImageDraw.Draw(image)
     label = ImageFont.truetype(str(args.font), 52)
     label.set_variation_by_axes([650, 100])
@@ -17,10 +18,21 @@ def main():
     sharp.set_variation_by_axes([650, 0])
     rounded = ImageFont.truetype(str(args.font), 240)
     rounded.set_variation_by_axes([650, 100])
-    draw.text((66, 100), 'ROND 0', font=label, fill='#506157')
-    draw.text((650, 100), 'ROND 100', font=label, fill='#506157')
-    draw.text((55, 205), '몽돌', font=sharp, fill='#a84728')
-    draw.text((630, 205), '몽돌', font=rounded, fill='#202d27')
+    labels = ('ROND 0', 'ROND 100')
+    fonts = (sharp, rounded)
+    label_boxes = [draw.textbbox((0, 0), text, font=label) for text in labels]
+    glyph_boxes = [draw.textbbox((0, 0), '몽돌', font=font) for font in fonts]
+    glyph_widths = [box[2] - box[0] for box in glyph_boxes]
+    label_height = max(box[3] - box[1] for box in label_boxes)
+    glyph_height = max(box[3] - box[1] for box in glyph_boxes)
+    group_gap, label_gap = 120, 72
+    left = (width - sum(glyph_widths) - group_gap) // 2
+    top = (height - label_height - label_gap - glyph_height) // 2
+    for index, (name, font, color) in enumerate(zip(labels, fonts, ('#a84728', '#202d27'))):
+        x = left if index == 0 else left + glyph_widths[0] + group_gap
+        label_box, glyph_box = label_boxes[index], glyph_boxes[index]
+        draw.text((x - label_box[0], top - label_box[1]), name, font=label, fill='#506157')
+        draw.text((x - glyph_box[0], top + label_height + label_gap - glyph_box[1]), '몽돌', font=font, fill=color)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     image.save(args.out)
 
