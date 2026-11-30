@@ -7,17 +7,16 @@ from pathlib import Path
 from fontTools import varLib
 from fontTools.designspaceLib import AxisDescriptor, DesignSpaceDocument, SourceDescriptor
 from fontTools.ttLib import TTFont
-from fontTools.ttLib.removeOverlaps import removeOverlaps
-from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont, setRibbiBits
 
 from common import PRET_VF
 from full_cache import code_hash, prepare_source, round_simple, rounding_revision, source_items, source_workspace
 from full_masters import master_path, repair_composites, write_glyph_index, write_masters
-from full_metadata import name_variable, set_style_names, source_instances, transplant_layout
-from full_overlaps import overlapping_glyphs
+from full_metadata import name_variable, source_instances, transplant_layout
+from full_overlaps import export_static
 from outline_checks import MASTER_LOCATIONS
 
 VARIABLE = "MongdolVariable.ttf"
+ROUNDNESS = (0, 13, 25, 38, 50, 63, 75, 88, 100)
 
 
 def distribution_names(instances):
@@ -101,7 +100,8 @@ def build_distribution(source_path, out):
     directory = source_workspace(source_path)
     with TTFont(source_path) as source:
         instances = source_instances(source)
-    files = distribution_files(out, instances)
+    files = distribution_files(out, instances) + [out / f"Mongdol-R{rond}-{style}.ttf"
+                                                  for rond in ROUNDNESS[:-1] for style, _ in instances]
     stamp = directory / "distribution.json"
     revision = code_hash([Path(__file__), Path(__file__).with_name("full_masters.py"),
                           Path(__file__).with_name("full_metadata.py"), Path(__file__).with_name("full_overlaps.py"),
@@ -125,20 +125,9 @@ def export_distribution(build, out, instances):
     (out / VARIABLE).write_bytes(build.path.read_bytes())
 
     start = time.monotonic()
-    for style, weight in instances:
-        path = out / f"Mongdol-{style}.ttf"
-        with TTFont(build.path, recalcTimestamp=False) as font:
-            instantiateVariableFont(font, {"wght": weight, "ROND": 100}, inplace=True,
-                                    overlap=OverlapMode.REMOVE)
-            set_style_names(font, style)
-            setRibbiBits(font)
-            font.save(path)
-        with TTFont(path, recalcTimestamp=False) as font:
-            residual = overlapping_glyphs(font)
-            if residual:
-                removeOverlaps(font, glyphNames=residual)
-                font.save(path)
-        print(f"{path.name}: {len(residual)} glyphs cleaned after integer encoding", flush=True)
+    for rond in ROUNDNESS:
+        for style, weight in instances:
+            export_static(build.path, out, style, weight, rond)
     elapsed(build.seconds, "고정 굵기", start)
 
     start = time.monotonic()

@@ -8,15 +8,17 @@ from typing import NamedTuple
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black')
 INPUT_FILES = ('MongdolVariable.ttf', 'MongdolVariable.woff2', *(f'Mongdol-{style}.woff2' for style in STYLES))
 BANNER_TEXT = ('몽돌은 굵기와 둥글기를 자유롭게 조절할 수 있는 폰트입니다.', '몽돌은 Pretendard를 기반으로 만들어졌습니다.')
 BANNER_ANGLE = 7
-BANNER_LINE_HEIGHT = 1.2
-BANNER_WORD_GAP = .3
+BANNER_FOREGROUND = (('몽', 930, 100), ('돌', 930, 0))
+BANNER_OPACITY = .32
+BANNER_LINE_HEIGHT = 1.05
+BANNER_WORD_GAP = .15
 BANNER_LINE_SHIFT = 5
 BANNER_STYLE_SHIFT = 4
 BANNER_STYLES = (
@@ -46,10 +48,17 @@ class BannerWord(NamedTuple):
     visible: bool
 
 
+class BannerForeground(NamedTuple):
+    em: int
+    halo: int
+    box: tuple
+    positions: tuple
+
+
 BANNER_FRAMES = {
-    'wide': BannerFrame(2400, 800, 130, 8),
-    'mid': BannerFrame(2000, 1000, 156, 6),
-    'narrow': BannerFrame(1200, 900, 176, 1),
+    'wide': BannerFrame(2400, 800, 130, 0),
+    'mid': BannerFrame(2000, 1000, 156, 0),
+    'narrow': BannerFrame(1200, 900, 176, 9),
 }
 
 
@@ -99,6 +108,9 @@ def rotated_box(ink, x, y, side, frame):
 
 def banner_words(font_path, kind):
     frame = BANNER_FRAMES[kind]
+    foreground = banner_foreground(font_path, kind)
+    left, top, right, bottom = foreground.box
+    blocked = (left - foreground.halo, top - foreground.halo, right + foreground.halo, bottom + foreground.halo)
     font = banner_font(font_path, frame)
     side = banner_side(frame)
     texts = ' '.join(BANNER_TEXT).split()
@@ -107,7 +119,8 @@ def banner_words(font_path, kind):
     while (y := frame.em * (1 + line * BANNER_LINE_HEIGHT)) <= side + frame.em:
         x, index = 0.0, 0
         while x <= side:
-            text = texts[(frame.start + line * BANNER_LINE_SHIFT + index) % len(texts)]
+            shift = 6 if kind == 'narrow' else BANNER_LINE_SHIFT
+            text = texts[(frame.start + line * shift + index) % len(texts)]
             wght, rond = BANNER_STYLES[(frame.start + line * BANNER_STYLE_SHIFT + index) % len(BANNER_STYLES)]
             font.set_variation_by_axes([wght, rond])
             box = rotated_box(font.getbbox(text, anchor='ls'), x, y, side, frame)
@@ -116,6 +129,12 @@ def banner_words(font_path, kind):
             x += font.getlength(text) + frame.em * BANNER_WORD_GAP
             index += 1
         line += 1
+    _, _, halo = foreground_masks(font_path, kind)
+    for i, word in enumerate(placed):
+        box = word.box
+        overlaps = not (box[2] < blocked[0] or box[0] > blocked[2] or box[3] < blocked[1] or box[1] > blocked[3])
+        if word.visible and overlaps and ImageChops.multiply(banner_mask(font_path, kind, [word]), halo).getbbox():
+            placed[i] = word._replace(visible=False)
     return placed
 
 
@@ -139,17 +158,76 @@ def ink_colors(css):
     return dict(zip(('light', 'dark'), colors))
 
 
+def banner_colors(css):
+    return {theme: (ink, accent) for (theme, ink), accent in
+            zip(ink_colors(css).items(), re.findall(r'--accent:\s*(#[0-9a-fA-F]{6})', css))}
+
+
+def banner_foreground(font_path, kind):
+    frame = BANNER_FRAMES[kind]
+
+    def dimensions(em):
+        font = ImageFont.truetype(str(font_path), em, layout_engine=ImageFont.Layout.BASIC)
+        boxes, origins = [], []
+        x = 0
+        for text, weight, rond in BANNER_FOREGROUND:
+            font.set_variation_by_axes([weight, rond])
+            bounds = font.getbbox(text, anchor='ls')
+            ink = font.getmask(text).getbbox()
+            box = (bounds[0] + ink[0], bounds[1] + ink[1], bounds[0] + ink[2], bounds[1] + ink[3])
+            origins.append(x)
+            boxes.append((x + box[0], box[1], x + box[2], box[3]))
+            x += font.getlength(text)
+        return (min(b[0] for b in boxes), min(b[1] for b in boxes),
+                max(b[2] for b in boxes), max(b[3] for b in boxes)), origins
+
+    low, high = 1, frame.height * 2
+    while low < high:
+        em = (low + high + 1) // 2
+        box, _ = dimensions(em)
+        width, height = box[2] - box[0], box[3] - box[1]
+        if width <= frame.width * (2 / 3 - .1) and height <= frame.height * .62:
+            low = em
+        else:
+            high = em - 1
+    box, origins = dimensions(low)
+    x = round(frame.width / 3 - (box[0] + box[2]) / 2)
+    y = round(frame.height / 2 - (box[1] + box[3]) / 2)
+    box = (round(x + box[0]), round(y + box[1]), round(x + box[2]), round(y + box[3]))
+    return BannerForeground(low, round(low * .04), box, tuple((round(x + origin), y) for origin in origins))
+
+
+def foreground_masks(font_path, kind):
+    frame = BANNER_FRAMES[kind]
+    layout = banner_foreground(font_path, kind)
+    font = ImageFont.truetype(str(font_path), layout.em, layout_engine=ImageFont.Layout.BASIC)
+    masks = []
+    halo = Image.new('L', (frame.width, frame.height))
+    for (text, weight, rond), position in zip(BANNER_FOREGROUND, layout.positions):
+        font.set_variation_by_axes([weight, rond])
+        mask = Image.new('L', halo.size)
+        ImageDraw.Draw(mask).text(position, text, font=font, fill=255, anchor='ls')
+        ImageDraw.Draw(halo).text(position, text, font=font, fill=255, anchor='ls', stroke_width=layout.halo, stroke_fill=255)
+        masks.append(mask)
+    return layout, masks, halo
+
+
 def build_banners(font_path, css, images):
     images.mkdir(parents=True, exist_ok=True)
-    colors = ink_colors(css)
+    colors = banner_colors(css)
     for kind, frame in BANNER_FRAMES.items():
-        large = banner_mask(font_path, kind, banner_words(font_path, kind))
-        small = large.resize((frame.width // 2, frame.height // 2), Image.Resampling.LANCZOS)
-        for theme, color in colors.items():
-            for mask in (large, small):
-                image = Image.new('RGBA', mask.size, color)
-                image.putalpha(mask)
-                image.save(images / f'banner-{kind}-{theme}-{mask.width}.webp', lossless=True, method=6)
+        background = banner_mask(font_path, kind, banner_words(font_path, kind))
+        _, masks, halo = foreground_masks(font_path, kind)
+        background = ImageChops.subtract(background, halo).point(lambda value: round(value * BANNER_OPACITY))
+        for theme, (ink, accent) in colors.items():
+            image = Image.new('RGBA', background.size, ink)
+            image.putalpha(background)
+            for mask, color in zip(masks, (accent, ink)):
+                layer = Image.new('RGBA', mask.size, color)
+                layer.putalpha(mask)
+                image.alpha_composite(layer)
+            for rendered in (image, image.resize((frame.width // 2, frame.height // 2), Image.Resampling.LANCZOS)):
+                rendered.save(images / f'banner-{kind}-{theme}-{rendered.width}.webp', lossless=True, method=6)
 
 
 def build(dist, out):
@@ -157,6 +235,11 @@ def build(dist, out):
         if not (dist / name).is_file():
             raise FileNotFoundError(f'필요한 글꼴 파일이 없습니다: {dist / name}')
     shutil.copytree(ROOT / 'site', out, dirs_exist_ok=True)
+    index = out / 'index.html'
+    html = index.read_text(encoding='utf-8')
+    archive = dist / 'Mongdol-All.zip'
+    size = f', 약 {round(archive.stat().st_size / 1024 / 1024)} MB' if archive.is_file() else ''
+    index.write_text(html.replace('<!-- ALL_ZIP_SIZE -->', size), encoding='utf-8')
     fonts = out / 'fonts'
     fonts.mkdir(parents=True, exist_ok=True)
     for name in INPUT_FILES:

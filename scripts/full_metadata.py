@@ -41,17 +41,20 @@ def transplant_layout(font, source):
         regions.RegionAxisCount = len(new_axes)
 
 
-def set_style_names(font, style):
+def set_style_names(font, style, rond=100, variable=False):
     names = font["name"]
-    ps_name = f"Mongdol-{style}"
+    suffix = f" R{rond} Variable" if variable else ("" if rond == 100 else f" R{rond}")
+    ps_family = f"MongdolR{rond}Variable" if variable else ("Mongdol" if rond == 100 else f"MongdolR{rond}")
+    ps_name = f"{ps_family}-{style}"
     for name_id in STYLE_IDS:
         names.removeNames(nameID=name_id)
     for platform, encoding, language, family in FAMILY_NAMES:
+        family += suffix
         legacy = style in ("Regular", "Bold")
         legacy_family = family if legacy else f"{family} {style}"
         full = family if style == "Regular" else f"{family} {style}"
         values = {1: legacy_family, 2: style if legacy else "Regular", 3: f"1.000;MGDL;{ps_name}",
-                  4: full, 6: ps_name, 16: family, 17: style, 25: "Mongdol"}
+                  4: full, 6: ps_name, 16: family, 17: style, 25: ps_family}
         for name_id, value in values.items():
             names.setName(value, name_id, platform, encoding, language)
 

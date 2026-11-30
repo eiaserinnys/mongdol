@@ -1,7 +1,11 @@
 from itertools import combinations
 
 import pathops
+from fontTools.ttLib import TTFont
+from fontTools.ttLib.removeOverlaps import removeOverlaps
+from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont, setRibbiBits
 
+from full_metadata import set_style_names
 from pipe import glyph_points
 from union import to_path
 
@@ -33,3 +37,19 @@ def has_overlap(contours):
 
 def overlapping_glyphs(font):
     return [name for name in font.getGlyphOrder() if has_overlap(glyph_points(font, name))]
+
+
+def export_static(variable, out, style, weight, rond):
+    name = f'Mongdol-{style}.ttf' if rond == 100 else f'Mongdol-R{rond}-{style}.ttf'
+    path = out / name
+    with TTFont(variable, recalcTimestamp=False) as font:
+        instantiateVariableFont(font, {'wght': weight, 'ROND': rond}, inplace=True, overlap=OverlapMode.REMOVE)
+        set_style_names(font, style, rond)
+        setRibbiBits(font)
+        font.save(path)
+    with TTFont(path, recalcTimestamp=False) as font:
+        residual = overlapping_glyphs(font)
+        if residual:
+            removeOverlaps(font, glyphNames=residual)
+            font.save(path)
+    print(f'{name}: {len(residual)} glyphs cleaned after integer encoding', flush=True)

@@ -1,0 +1,129 @@
+from pathlib import Path
+
+import numpy as np
+from PIL import Image
+
+from measurements import Checks, new_page
+
+ROUNDNESS = (0, 13, 25, 38, 50, 63, 75, 88, 100)
+STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black')
+
+
+def run(browser, url, site, out):
+    checks = Checks('5차')
+
+    def copy_and_table():
+        for width in (360, 768, 1024, 1440):
+            page = new_page(browser, viewport={'width': width, 'height': 900})
+            page.goto(url, wait_until='networkidle')
+            assert page.locator('#weights h2').inner_text() == '아홉 가지 굵기와 둥글기'
+            assert page.locator('#weights .section-head p').inner_text() == '몽돌은 굵기뿐만 아니라 모서리의 둥근 정도도 자유롭게 조절할 수 있는 폰트입니다.'
+            assert page.locator('#glyphs .section-head p').inner_text() == '글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀌어요.'
+            table = page.get_by_role('table', name='굵기와 둥글기별 글꼴 파일')
+            names = list(map(str, range(100, 1000, 100))) if width <= 700 else list(STYLES)
+            assert table.locator('thead th[scope="col"]').all_inner_texts() == ['둥글기', '가변', *names]
+            assert table.locator('tbody th[scope="row"]').all_inner_texts() == list(map(str, ROUNDNESS))
+            assert table.locator('th').evaluate_all('els => Math.min(...els.map(el => parseFloat(getComputedStyle(el).fontSize)))') >= 13
+            links = table.locator('tbody td a')
+            assert links.count() == 90
+            for index, link in enumerate(links.all()):
+                row, col = divmod(index, 10)
+                rond = ROUNDNESS[row]
+                style = STYLES[col - 1] if col else None
+                family = f'Mongdol R{rond} Variable' if col == 0 else ('Mongdol' if rond == 100 else f'Mongdol R{rond}')
+                filename = (f'MongdolVariable-R{rond}.ttf' if col == 0 else
+                            f'Mongdol-{style}.ttf' if rond == 100 else f'Mongdol-R{rond}-{style}.ttf')
+                assert link.get_attribute('href').endswith('/' + filename)
+                assert link.get_attribute('aria-label') == (f'{family} TTF 받기' if col == 0 else f'{family} {style} TTF 받기')
+                sample = link.locator('.variable-sample' if col == 0 else '.download-sample')
+                assert sample.inner_text() == '몽돌'
+                if col:
+                    assert sample.evaluate('el => getComputedStyle(el).fontWeight') == str(col * 100)
+                assert sample.evaluate('el => getComputedStyle(el).fontVariationSettings') == f'"ROND" {rond}'
+                box = link.bounding_box()
+                assert min(box['width'], box['height']) >= 44, box
+                assert link.evaluate('''el => {
+                  const outer = el.getBoundingClientRect();
+                  return [...el.children].every(child => {
+                    const range = document.createRange(); range.selectNodeContents(child);
+                    const rects = [...range.getClientRects()];
+                    return rects.length > 0 && rects.every(r => r.left >= outer.left - 1 && r.right <= outer.right + 1 && Math.abs(r.top - rects[0].top) <= 1);
+                  });
+                }'''), (width, style, rond, '칸 글자 잘림')
+            wrapper = page.locator('.download-table-wrap')
+            links.first.focus()
+            assert links.first.evaluate('el => document.activeElement === el')
+            page.keyboard.press('Tab')
+            assert links.nth(1).evaluate('el => document.activeElement === el')
+            if width >= 768:
+                assert wrapper.evaluate('el => el.scrollWidth <= el.clientWidth + 1')
+            else:
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                head = table.locator('tbody th').first
+                left = head.bounding_box()['x']
+                wrapper.evaluate('el => el.scrollLeft = el.scrollWidth')
+                assert abs(head.bounding_box()['x'] - left) <= 1
+            page.close()
+
+    def mobile_banner():
+        for theme in ('light', 'dark'):
+            page = new_page(browser, viewport={'width': 430, 'height': 900}, color_scheme=theme)
+            page.goto(url, wait_until='networkidle')
+            page.locator('.banner').screenshot(path=str(out / f'430-{theme}-banner.png'))
+            page.locator('.download-table-wrap').screenshot(path=str(out / f'430-{theme}-downloads.png'))
+            page.close()
+
+    def variable_animation():
+        page = new_page(browser, viewport={'width': 1440, 'height': 900}, reduced_motion='no-preference')
+        page.goto(url, wait_until='networkidle')
+        sample = page.locator('.variable-sample').first
+        cell = sample.locator('..')
+        first = sample.locator('span').first
+        start, box = float(first.evaluate('el => getComputedStyle(el).fontWeight')), cell.bounding_box()
+        page.wait_for_timeout(800)
+        end, next_box = float(first.evaluate('el => getComputedStyle(el).fontWeight')), cell.bounding_box()
+        assert 100 <= start <= 900 and 100 <= end <= 900 and abs(start - end) > 10, (start, end)
+        assert abs(box['width'] - next_box['width']) <= 1 and abs(box['height'] - next_box['height']) <= 1
+        weights = page.locator('.variable-sample span:first-child').evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontWeight))')
+        assert len(weights) == 9 and max(weights) - min(weights) <= 1, weights
+        page.close()
+        page = new_page(browser, reduced_motion='reduce')
+        page.goto(url, wait_until='networkidle')
+        for sample in page.locator('.variable-sample').all():
+            assert [child.evaluate('el => getComputedStyle(el).fontWeight') for child in sample.locator('span').all()] == ['100', '900']
+        page.close()
+
+    def glyph_ink():
+        for width in (360, 768, 1024, 1440, 1920):
+            page = new_page(browser, viewport={'width': width, 'height': 900})
+            page.goto(url, wait_until='networkidle')
+            page.evaluate('document.fonts.ready')
+            glyphs = page.locator('.glyph')
+            for pressed in (False, True):
+                if pressed:
+                    for glyph in glyphs.all():
+                        glyph.click()
+                distances = []
+                for index, glyph in enumerate(glyphs.all()):
+                    assert glyph.get_attribute('aria-pressed') == str(pressed).lower()
+                    image = Image.open(__import__('io').BytesIO(glyph.screenshot())).convert('RGB')
+                    pixels = np.asarray(image)
+                    rgb = glyph.evaluate("el => getComputedStyle(el).color.match(/\\d+/g).map(Number)")
+                    mask = np.all(pixels == rgb, axis=2)
+                    y, x = np.nonzero(mask)
+                    assert len(x), (width, index)
+                    radius = image.width / 2
+                    distance = np.sqrt((x + .5 - radius) ** 2 + (y + .5 - radius) ** 2).max()
+                    assert distance <= radius - 2, (width, index, distance, radius)
+                    distances.append(distance / radius)
+                assert max(distances) >= .88, (width, pressed, max(distances))
+            for glyph in glyphs.all():
+                glyph.click()
+                assert glyph.get_attribute('aria-pressed') == 'false'
+            page.close()
+
+    checks.run('문구와 파일 표', copy_and_table)
+    checks.run('글자판 잉크 거리', glyph_ink)
+    checks.run('가변 굵기 애니메이션', variable_animation)
+    checks.run('430 배너와 파일 표', mobile_banner)
+    return checks

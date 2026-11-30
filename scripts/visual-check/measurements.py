@@ -46,12 +46,12 @@ def ink_grid(image, cells):
         for column in range(cells):
             box = (image.width * column // cells, image.height * row // cells, image.width * (column + 1) // cells, image.height * (row + 1) // cells)
             values = alpha.crop(box).get_flattened_data()
-            ratios.append(sum(value >= 128 for value in values) / len(values))
+            ratios.append(sum(value >= 20 for value in values) / len(values))
     return ratios
 
 
 def line_pitch(image, angle):
-    alpha = image.getchannel('A').rotate(-angle, resample=Image.Resampling.BICUBIC)
+    alpha = image.getchannel('A').point(lambda value: value if value <= 102 else 0).rotate(-angle, resample=Image.Resampling.BICUBIC)
     width, height = alpha.size
     rows = numpy.asarray(alpha.crop((width // 4, height // 8, width * 3 // 4, height * 7 // 8)), dtype=float).sum(axis=1)
     rows = numpy.convolve(rows - rows.mean(), numpy.ones(len(rows) // 20) / (len(rows) // 20), mode='same')
@@ -104,6 +104,7 @@ def layout_problems(page):
       const edges = [...document.querySelectorAll('.header, .hero, #weights, #glyphs .wrap, #try, #use, .footer')].map(el => el.getBoundingClientRect());
       if (edges.length !== 7 || edges.some(r => Math.abs(r.left - edges[0].left) > 1 || Math.abs(r.right - edges[0].right) > 1)) problems.push('화면 가장자리 정렬');
       for (const el of document.querySelectorAll('body *')) {
+        if (el.closest('.download-table-wrap')) continue;
         const style = getComputedStyle(el), rect = el.getBoundingClientRect();
         if (style.display === 'none' || style.visibility === 'hidden' || !rect.width || !rect.height) continue;
         if (el.childNodes.length && [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {
