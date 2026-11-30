@@ -14,10 +14,10 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header class="header wrap">
+  <header class="header-bar"><div class="header wrap">
     <a class="brand" href="#top" aria-label="몽돌 처음으로"><span class="brand-mark" aria-hidden="true"></span><span>몽돌</span></a>
     <nav aria-label="주요 메뉴"><a href="#weights">굵기</a><a href="#glyphs">글자판</a><a href="#try">써 보기</a><a href="#use">받기</a></nav>
-  </header>
+  </div></header>
   <main id="top">
     <section class="hero wrap" aria-labelledby="hero-title">
       <picture class="banner">
@@ -26,7 +26,7 @@
         <source media="(max-width: 1199px) and (prefers-color-scheme: dark)" srcset="images/banner-mid-dark-1000.webp 1000w, images/banner-mid-dark-2000.webp 2000w" sizes="calc(100vw - 96px)" width="1000" height="500">
         <source media="(max-width: 1199px)" srcset="images/banner-mid-light-1000.webp 1000w, images/banner-mid-light-2000.webp 2000w" sizes="calc(100vw - 96px)" width="1000" height="500">
         <source media="(prefers-color-scheme: dark)" srcset="images/banner-wide-dark-1200.webp 1200w, images/banner-wide-dark-2400.webp 2400w" sizes="(min-width: 1416px) 1320px, calc(100vw - 96px)" width="1200" height="400">
-        <img src="images/banner-wide-light-1200.webp" srcset="images/banner-wide-light-1200.webp 1200w, images/banner-wide-light-2400.webp 2400w" sizes="(min-width: 1416px) 1320px, calc(100vw - 96px)" width="1200" height="400" alt="몽돌 소개 글을 여러 굵기와 둥글기로 되풀이해 쓴 그림" fetchpriority="high">
+        <img src="images/banner-wide-light-1200.webp" srcset="images/banner-wide-light-1200.webp 1200w, images/banner-wide-light-2400.webp 2400w" sizes="(min-width: 1416px) 1320px, calc(100vw - 96px)" width="1200" height="400" alt="몽돌이라고 크게 쓴 글자 뒤로 소개 글을 여러 굵기와 둥글기로 되풀이해 쓴 그림" fetchpriority="high">
       </picture>
       <div class="hero-copy">
         <h1 id="hero-title">뾰족하게, 둥글게</h1>
@@ -35,7 +35,7 @@
       </div>
       <div class="actions"><a class="button primary" href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol.zip">전체 받기 ↓</a><a class="button secondary" href="https://github.com/eiaserinnys/mongdol">GitHub ↗</a></div>
     </section>
-    <section class="section weights wrap" id="weights"><div class="section-head"><h2>아홉 가지 굵기</h2></div>
+    <section class="section weights wrap" id="weights"><div class="section-head"><h2>아홉 가지 굵기와 둥글기</h2><p>몽돌은 굵기뿐만 아니라 모서리의 둥근 정도도 자유롭게 조절할 수 있는 폰트입니다.</p></div>
       <div class="matrix" role="img" aria-label="아홉 가지 굵기와 아홉 단계 둥글기로 쓴 돌">
         <div class="matrix-grid" aria-hidden="true">
           <span class="matrix-col" id="contrast-probe">둥글기</span><span class="matrix-col">0</span><span class="matrix-col">13</span><span class="matrix-col">25</span><span class="matrix-col">38</span><span class="matrix-col">50</span><span class="matrix-col">63</span><span class="matrix-col">75</span><span class="matrix-col">88</span><span class="matrix-col">100</span>
@@ -51,7 +51,7 @@
         </div>
       </div>
     </section>
-    <section class="section glyph-section" id="glyphs"><div class="wrap"><div class="section-head"><h2>하나씩 살펴보기</h2><p>글자를 누르면 뾰족하게.</p></div>
+    <section class="section glyph-section" id="glyphs"><div class="wrap"><div class="section-head"><h2>하나씩 살펴보기</h2><p>글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀌어요.</p></div>
       <div class="glyph-grid" aria-label="글자 견본">
         <button class="glyph" type="button" aria-pressed="false">몽</button><button class="glyph" type="button" aria-pressed="false">돌</button><button class="glyph" type="button" aria-pressed="false">가</button><button class="glyph" type="button" aria-pressed="false">한</button><button class="glyph" type="button" aria-pressed="false">글</button><button class="glyph" type="button" aria-pressed="false">꽃</button><button class="glyph" type="button" aria-pressed="false">A</button><button class="glyph" type="button" aria-pressed="false">g</button><button class="glyph" type="button" aria-pressed="false">R</button><button class="glyph" type="button" aria-pressed="false">0</button><button class="glyph" type="button" aria-pressed="false">8</button><button class="glyph" type="button" aria-pressed="false">&amp;</button><button class="glyph" type="button" aria-pressed="false">?</button><button class="glyph" type="button" aria-pressed="false">@</button>
       </div></div>
@@ -77,18 +77,130 @@
   font-weight: 650;
   font-variation-settings: 'ROND' 50;
 }</code></pre></div>
-      <div class="downloads"><h3>파일 받기</h3><div class="download-list">
-        <div class="download-row"><span>MongdolVariable</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-Thin</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Thin.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Thin.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-ExtraLight</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraLight.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraLight.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-Light</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Light.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Light.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-Regular</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Regular.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Regular.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-Medium</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Medium.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Medium.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-SemiBold</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-SemiBold.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-SemiBold.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-Bold</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Bold.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Bold.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-ExtraBold</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraBold.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraBold.woff2">WOFF2 ↓</a></div>
-        <div class="download-row"><span>Mongdol-Black</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Black.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Black.woff2">WOFF2 ↓</a></div>
-      </div></div>
+      <div class="downloads"><h3>파일 받기</h3>
+      <div class="download-table-wrap" role="region" aria-label="굵기와 둥글기별 글꼴 파일" tabindex="0"><table class="download-table" aria-label="굵기와 둥글기별 글꼴 파일"><thead><tr><th scope="col">둥글기</th><th scope="col">가변</th>
+      <th scope="col"><span class="weight-name">Thin</span><span class="weight-number">100</span></th>
+      <th scope="col"><span class="weight-name">ExtraLight</span><span class="weight-number">200</span></th>
+      <th scope="col"><span class="weight-name">Light</span><span class="weight-number">300</span></th>
+      <th scope="col"><span class="weight-name">Regular</span><span class="weight-number">400</span></th>
+      <th scope="col"><span class="weight-name">Medium</span><span class="weight-number">500</span></th>
+      <th scope="col"><span class="weight-name">SemiBold</span><span class="weight-number">600</span></th>
+      <th scope="col"><span class="weight-name">Bold</span><span class="weight-number">700</span></th>
+      <th scope="col"><span class="weight-name">ExtraBold</span><span class="weight-number">800</span></th>
+      <th scope="col"><span class="weight-name">Black</span><span class="weight-number">900</span></th>
+      </tr></thead><tbody>
+      <tr><th scope="row">0</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R0.ttf" aria-label="Mongdol R0 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 0"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-Thin.ttf" aria-label="Mongdol R0 Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-ExtraLight.ttf" aria-label="Mongdol R0 ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-Light.ttf" aria-label="Mongdol R0 Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-Regular.ttf" aria-label="Mongdol R0 Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-Medium.ttf" aria-label="Mongdol R0 Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-SemiBold.ttf" aria-label="Mongdol R0 SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-Bold.ttf" aria-label="Mongdol R0 Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-ExtraBold.ttf" aria-label="Mongdol R0 ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R0-Black.ttf" aria-label="Mongdol R0 Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 0">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      <tr><th scope="row">13</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R13.ttf" aria-label="Mongdol R13 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 13"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-Thin.ttf" aria-label="Mongdol R13 Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-ExtraLight.ttf" aria-label="Mongdol R13 ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-Light.ttf" aria-label="Mongdol R13 Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-Regular.ttf" aria-label="Mongdol R13 Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-Medium.ttf" aria-label="Mongdol R13 Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-SemiBold.ttf" aria-label="Mongdol R13 SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-Bold.ttf" aria-label="Mongdol R13 Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-ExtraBold.ttf" aria-label="Mongdol R13 ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R13-Black.ttf" aria-label="Mongdol R13 Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 13">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      <tr><th scope="row">25</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R25.ttf" aria-label="Mongdol R25 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 25"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-Thin.ttf" aria-label="Mongdol R25 Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-ExtraLight.ttf" aria-label="Mongdol R25 ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-Light.ttf" aria-label="Mongdol R25 Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-Regular.ttf" aria-label="Mongdol R25 Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-Medium.ttf" aria-label="Mongdol R25 Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-SemiBold.ttf" aria-label="Mongdol R25 SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-Bold.ttf" aria-label="Mongdol R25 Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-ExtraBold.ttf" aria-label="Mongdol R25 ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R25-Black.ttf" aria-label="Mongdol R25 Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 25">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      <tr><th scope="row">38</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R38.ttf" aria-label="Mongdol R38 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 38"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-Thin.ttf" aria-label="Mongdol R38 Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-ExtraLight.ttf" aria-label="Mongdol R38 ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-Light.ttf" aria-label="Mongdol R38 Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-Regular.ttf" aria-label="Mongdol R38 Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-Medium.ttf" aria-label="Mongdol R38 Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-SemiBold.ttf" aria-label="Mongdol R38 SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-Bold.ttf" aria-label="Mongdol R38 Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-ExtraBold.ttf" aria-label="Mongdol R38 ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R38-Black.ttf" aria-label="Mongdol R38 Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 38">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      <tr><th scope="row">50</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R50.ttf" aria-label="Mongdol R50 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 50"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-Thin.ttf" aria-label="Mongdol R50 Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-ExtraLight.ttf" aria-label="Mongdol R50 ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-Light.ttf" aria-label="Mongdol R50 Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-Regular.ttf" aria-label="Mongdol R50 Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-Medium.ttf" aria-label="Mongdol R50 Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-SemiBold.ttf" aria-label="Mongdol R50 SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-Bold.ttf" aria-label="Mongdol R50 Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-ExtraBold.ttf" aria-label="Mongdol R50 ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R50-Black.ttf" aria-label="Mongdol R50 Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 50">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      <tr><th scope="row">63</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R63.ttf" aria-label="Mongdol R63 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 63"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-Thin.ttf" aria-label="Mongdol R63 Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-ExtraLight.ttf" aria-label="Mongdol R63 ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-Light.ttf" aria-label="Mongdol R63 Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-Regular.ttf" aria-label="Mongdol R63 Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-Medium.ttf" aria-label="Mongdol R63 Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-SemiBold.ttf" aria-label="Mongdol R63 SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-Bold.ttf" aria-label="Mongdol R63 Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-ExtraBold.ttf" aria-label="Mongdol R63 ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R63-Black.ttf" aria-label="Mongdol R63 Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 63">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      <tr><th scope="row">75</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R75.ttf" aria-label="Mongdol R75 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 75"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-Thin.ttf" aria-label="Mongdol R75 Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-ExtraLight.ttf" aria-label="Mongdol R75 ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-Light.ttf" aria-label="Mongdol R75 Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-Regular.ttf" aria-label="Mongdol R75 Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-Medium.ttf" aria-label="Mongdol R75 Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-SemiBold.ttf" aria-label="Mongdol R75 SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-Bold.ttf" aria-label="Mongdol R75 Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-ExtraBold.ttf" aria-label="Mongdol R75 ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R75-Black.ttf" aria-label="Mongdol R75 Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 75">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      <tr><th scope="row">88</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R88.ttf" aria-label="Mongdol R88 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 88"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-Thin.ttf" aria-label="Mongdol R88 Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-ExtraLight.ttf" aria-label="Mongdol R88 ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-Light.ttf" aria-label="Mongdol R88 Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-Regular.ttf" aria-label="Mongdol R88 Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-Medium.ttf" aria-label="Mongdol R88 Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-SemiBold.ttf" aria-label="Mongdol R88 SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-Bold.ttf" aria-label="Mongdol R88 Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-ExtraBold.ttf" aria-label="Mongdol R88 ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-R88-Black.ttf" aria-label="Mongdol R88 Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 88">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      <tr><th scope="row">100</th>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable-R100.ttf" aria-label="Mongdol R100 Variable TTF 받기"><span class="variable-sample" style="font-variation-settings:'ROND' 100"><span>몽</span><span>돌</span></span><span>가변 TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Thin.ttf" aria-label="Mongdol Thin TTF 받기"><span class="download-sample" style="font-weight:100;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraLight.ttf" aria-label="Mongdol ExtraLight TTF 받기"><span class="download-sample" style="font-weight:200;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Light.ttf" aria-label="Mongdol Light TTF 받기"><span class="download-sample" style="font-weight:300;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Regular.ttf" aria-label="Mongdol Regular TTF 받기"><span class="download-sample" style="font-weight:400;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Medium.ttf" aria-label="Mongdol Medium TTF 받기"><span class="download-sample" style="font-weight:500;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-SemiBold.ttf" aria-label="Mongdol SemiBold TTF 받기"><span class="download-sample" style="font-weight:600;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Bold.ttf" aria-label="Mongdol Bold TTF 받기"><span class="download-sample" style="font-weight:700;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-ExtraBold.ttf" aria-label="Mongdol ExtraBold TTF 받기"><span class="download-sample" style="font-weight:800;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      <td><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-Black.ttf" aria-label="Mongdol Black TTF 받기"><span class="download-sample" style="font-weight:900;font-variation-settings:'ROND' 100">몽돌</span><span>TTF ↓</span></a></td>
+      </tr>
+      </tbody></table></div>
+      <div class="download-row"><span>MongdolVariable <small>굵기와 둥글기를 모두 조절</small></span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable.ttf">TTF ↓</a><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/MongdolVariable.woff2">WOFF2 ↓</a></div>
+      <div class="download-row"><span>가변 글꼴과 둥근 아홉 굵기</span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol.zip">Mongdol.zip ↓</a></div>
+      <div class="download-row"><span>가변 글꼴 열 개와 고정 81가지 모두<!-- ALL_ZIP_SIZE --></span><a href="https://github.com/eiaserinnys/mongdol/releases/latest/download/Mongdol-All.zip">Mongdol-All.zip ↓</a></div></div>
     </section>
   </main>
   <footer class="footer wrap"><div><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"></span><span>몽돌</span></a></div><div><p>OFL 1.1</p><p><a href="https://github.com/orioncactus/pretendard">Pretendard</a> © 길형진</p><a href="https://github.com/eiaserinnys/mongdol">GitHub ↗</a></div></footer>

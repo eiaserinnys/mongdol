@@ -34,6 +34,10 @@
 
 고정 굵기 WOFF2도 같은 `fonts/` 경로에서 사용할 수 있습니다. 예: `Mongdol-Regular.woff2`.
 
+## 둥글기별 고정 글꼴
+
+릴리스에는 둥글기 0, 13, 25, 38, 50, 63, 75, 88과 100 각각에 아홉 굵기의 고정 TTF와 굵기를 조절할 수 있는 가변 TTF가 있습니다. 둥글기 100의 고정 파일은 `Mongdol-Bold.ttf`, 그 밖의 파일은 `Mongdol-R25-Bold.ttf`처럼 이름 붙입니다. 둥글기별 가변 파일의 이름은 `MongdolVariable-R25.ttf`와 같습니다. `Mongdol-All.zip`에는 두 축 가변 TTF, 둥글기별 가변 TTF 9개와 고정 TTF 81개가 들어 있습니다. `Mongdol.zip`은 가변 글꼴과 둥글기 100의 아홉 굵기를 담습니다.
+
 ## 소스에서 만들기
 
 Python 가상환경을 만들고 의존성을 설치한 뒤 Pretendard 원본을 가져와 빌드합니다. 전체 글꼴 생성에는 시간이 걸립니다.
@@ -52,4 +56,4 @@ python3 -m venv .venv
 
 ## English
 
-Mongdol is a Korean typeface derived from Pretendard. Its variable font moves between sharp and round with the `ROND` axis and supports a continuous weight axis. Variable and nine static weights are available under the SIL Open Font License 1.1.
+Mongdol is a Korean typeface derived from Pretendard. Its variable font moves between sharp and round with the `ROND` axis and supports a continuous weight axis. Variable and 81 static styles are available under the SIL Open Font License 1.1.

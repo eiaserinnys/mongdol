@@ -2,7 +2,6 @@ import importlib.util
 from collections import Counter
 from pathlib import Path
 
-import numpy
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,22 +45,8 @@ def ink_grid(image, cells):
         for column in range(cells):
             box = (image.width * column // cells, image.height * row // cells, image.width * (column + 1) // cells, image.height * (row + 1) // cells)
             values = alpha.crop(box).get_flattened_data()
-            ratios.append(sum(value >= 128 for value in values) / len(values))
+            ratios.append(sum(value >= 20 for value in values) / len(values))
     return ratios
-
-
-def line_pitch(image, angle):
-    alpha = image.getchannel('A').rotate(-angle, resample=Image.Resampling.BICUBIC)
-    width, height = alpha.size
-    rows = numpy.asarray(alpha.crop((width // 4, height // 8, width * 3 // 4, height * 7 // 8)), dtype=float).sum(axis=1)
-    rows = numpy.convolve(rows - rows.mean(), numpy.ones(len(rows) // 20) / (len(rows) // 20), mode='same')
-    lags = range(8, len(rows) // 2)
-    scores = [float(numpy.dot(rows[:-lag], rows[lag:])) / (len(rows) - lag) for lag in lags]
-    floor = max(scores) / 2
-    peak = next(index for index in range(1, len(scores) - 1)
-                if scores[index] >= floor and scores[index] >= scores[index - 1] and scores[index] >= scores[index + 1])
-    before, top, after = scores[peak - 1:peak + 2]
-    return lags[peak] + (before - after) / (2 * (before - 2 * top + after))
 
 
 def word_shape(word):
@@ -104,6 +89,7 @@ def layout_problems(page):
       const edges = [...document.querySelectorAll('.header, .hero, #weights, #glyphs .wrap, #try, #use, .footer')].map(el => el.getBoundingClientRect());
       if (edges.length !== 7 || edges.some(r => Math.abs(r.left - edges[0].left) > 1 || Math.abs(r.right - edges[0].right) > 1)) problems.push('화면 가장자리 정렬');
       for (const el of document.querySelectorAll('body *')) {
+        if (el.closest('.download-table-wrap')) continue;
         const style = getComputedStyle(el), rect = el.getBoundingClientRect();
         if (style.display === 'none' || style.visibility === 'hidden' || !rect.width || !rect.height) continue;
         if (el.childNodes.length && [...el.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim())) {

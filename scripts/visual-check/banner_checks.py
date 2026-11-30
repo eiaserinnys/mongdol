@@ -3,9 +3,10 @@ from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse
 
-from PIL import Image
+import numpy as np
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from measurements import Checks, ink_grid, line_pitch, load_builder, neighbor_pairs, new_page, word_shape
+from measurements import Checks, ink_grid, load_builder, neighbor_pairs, new_page, word_shape
 
 BANNER_SIZES = {'wide': ((2400, 800), (1200, 400)), 'mid': ((2000, 1000), (1000, 500)), 'narrow': ((1200, 900), (600, 450))}
 BANNERS = {
@@ -14,7 +15,7 @@ BANNERS = {
     for theme in ('light', 'dark')
     for width, height in sizes
 }
-BANNER_ALT = '몽돌 소개 글을 여러 굵기와 둥글기로 되풀이해 쓴 그림'
+BANNER_ALT = '몽돌이라고 크게 쓴 글자 뒤로 소개 글을 여러 굵기와 둥글기로 되풀이해 쓴 그림'
 SWEEP = sorted({*range(360, 1921, 20), 700, 701, 1199, 1200})
 VISIBLE_EM = (44, 100)
 WIDE_EM = 64
@@ -49,13 +50,9 @@ def run(browser, url, site, out):
     checks = Checks('배너')
     builder = load_builder()
     font = site / 'fonts/MongdolVariable.woff2'
-    file_em = {}
-
     def em_per_pixel(name):
-        if name not in file_em:
-            with Image.open(site / 'images' / name) as picture:
-                file_em[name] = line_pitch(picture, builder.BANNER_ANGLE) / builder.BANNER_LINE_HEIGHT / picture.width
-        return file_em[name]
+        frame = builder.BANNER_FRAMES[name.split('-')[1]]
+        return frame.em / frame.width
 
     def files():
         folder = out / 'banner'
@@ -78,10 +75,70 @@ def run(browser, url, site, out):
                 assert values['right'], f'{width}px {theme}: {values["name"]}'
                 assert page.locator('picture.banner img').get_attribute('alt') == BANNER_ALT
                 assert abs(values['box']['width'] - values['inner']) <= 1, f'{width}px 그림 {values["box"]["width"]:.1f} 안쪽 {values["inner"]:.1f}'
-                with Image.open(site / 'images' / values['name']) as picture:
-                    opaque = {color[:3] for _, color in picture.getcolors(1 << 24) if color[3] == 255}
-                assert opaque == {hex_rgb(values['ink'])}, f'{values["name"]} 글자 색 {sorted(opaque)[:4]} 토큰 {values["ink"]}'
                 page.close()
+
+    def closed_holes():
+        for kind, ((width, height), _) in BANNER_SIZES.items():
+            _, masks, _ = builder.foreground_masks(font, kind)
+            ink = ImageChops.lighter(*masks)
+            filled = ink.point(lambda value: 255 if value >= 128 else 0)
+            ImageDraw.floodfill(filled, (0, 0), 255)
+            holes = ImageChops.invert(filled)
+            assert holes.getbbox(), f'{kind}: 닫힌 구멍 없음'
+            for scale in (1, 2):
+                size = (width // scale, height // scale)
+                inside = holes if scale == 1 else holes.resize(size, Image.Resampling.NEAREST)
+                glyph = ink if scale == 1 else ink.resize(size, Image.Resampling.LANCZOS)
+                clear = (np.asarray(inside) > 0) & (np.asarray(glyph.filter(ImageFilter.MaxFilter(3))) == 0)
+                for theme in ('light', 'dark'):
+                    path = site / 'images' / f'banner-{kind}-{theme}-{width // scale}.webp'
+                    with Image.open(path) as image:
+                        count = np.count_nonzero(np.asarray(image.getchannel('A'))[clear])
+                    assert count == 0, (path.name, int(count))
+
+    def foreground():
+        css = (site / 'style.css').read_text(encoding='utf-8')
+        colors = builder.banner_colors(css)
+        for kind, ((width, height), _) in BANNER_SIZES.items():
+            layout, masks, halo = builder.foreground_masks(font, kind)
+            for theme, (ink, accent) in colors.items():
+                for scale in (1, 2):
+                    image = np.asarray(Image.open(site / 'images' / f'banner-{kind}-{theme}-{width // scale}.webp').convert('RGBA'))
+                    boxes = []
+                    for mask, color in zip(masks, (accent, ink)):
+                        distance = np.abs(image[:, :, :3].astype(int) - hex_rgb(color))
+                        selected = np.all(distance <= (0 if scale == 1 else 16), axis=2) & (image[:, :, 3] >= 245)
+                        y, x = np.nonzero(selected)
+                        assert len(x), (kind, theme, color)
+                        boxes.append((x.min(), y.min(), x.max() + 1, y.max() + 1))
+                        core = mask if scale == 1 else mask.resize((width // scale, height // scale), Image.Resampling.LANCZOS).filter(ImageFilter.MinFilter(5))
+                        expected = np.asarray(core) >= 250
+                        assert np.any(expected), (kind, theme, scale, color, '글자 안쪽 화소 없음')
+                        assert np.mean(selected[expected]) >= .99, (kind, theme, scale, color, '글자 모양과 색')
+                    box = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes))
+                    target = tuple(v / scale for v in layout.box)
+                    assert max(abs(a - b) for a, b in zip(box, target)) <= 3, (kind, theme, scale, box, target)
+                    assert abs((box[0] + box[2]) / 2 - width / scale / 3) <= width / scale * .02
+                    assert abs((box[1] + box[3]) / 2 - height / scale / 2) <= height / scale * .03
+                    halo_image = halo if scale == 1 else halo.resize((width // scale, height // scale), Image.Resampling.LANCZOS)
+                    scaled_masks = [m if scale == 1 else m.resize((width // scale, height // scale), Image.Resampling.LANCZOS) for m in masks]
+                    if scale == 2:
+                        halo_image = halo_image.filter(ImageFilter.MinFilter(5))
+                        scaled_masks = [mask.filter(ImageFilter.MaxFilter(5)) for mask in scaled_masks]
+                    ring = (np.asarray(halo_image) == 255) & (np.asarray(scaled_masks[0]) == 0) & (np.asarray(scaled_masks[1]) == 0)
+                    assert np.any(ring), (kind, theme, scale, '띠를 측정할 화소 없음')
+                    assert np.max(image[:, :, 3][ring]) <= 2, (kind, theme, scale, '띠에 잉크')
+        for theme in ('light', 'dark'):
+            page = new_page(browser, color_scheme=theme)
+            for width in (360, 390, 430, 700, 701, 1199, 1200, 1440):
+                values = shown_image(page, url, width, theme)
+                assert values['right'], (width, theme, values['name'])
+                kind = banner_kind(width)
+                layout = builder.banner_foreground(font, kind)
+                height = (layout.box[3] - layout.box[1]) * values['box']['width'] / builder.BANNER_FRAMES[kind].width
+                assert kind != 'narrow' or height >= 72, (width, theme, height)
+                checks.notes.append(f'{width}px {theme}: {values["name"]}, 몽돌 높이 {height:.1f}px')
+            page.close()
 
     def sizes():
         page = new_page(browser, viewport={'width': SWEEP[0], 'height': 900})
@@ -96,7 +153,7 @@ def run(browser, url, site, out):
             widths = [width for width in SWEEP if banner_kind(width) == kind]
             low, high = min(widths, key=shown.get), max(widths, key=shown.get)
             checks.notes.append(f'{kind} 판 보이는 글자 크기: 가장 작은 {shown[low]:.1f}px({low}), 가장 큰 {shown[high]:.1f}px({high})')
-        checks.notes.append(f'1440 넓은 판 보이는 글자 크기 {shown[1440]:.1f}px. 그림 파일에서 잰 줄 간격 ÷ 1.2 × 표시 배율, {len(SWEEP)}폭(360~1920 20px 간격과 700, 701, 1199, 1200)')
+        checks.notes.append(f'1440 넓은 판 보이는 글자 크기 {shown[1440]:.1f}px. 판의 em × 표시 배율, {len(SWEEP)}폭(360~1920 20px 간격과 700, 701, 1199, 1200)')
         outside = {width: round(em, 1) for width, em in shown.items() if not VISIBLE_EM[0] <= em <= VISIBLE_EM[1]}
         problems = [f'{VISIBLE_EM[0]}~{VISIBLE_EM[1]}px 밖 {outside}'] if outside else []
         if shown[1440] < WIDE_EM:
@@ -143,7 +200,7 @@ def run(browser, url, site, out):
                             f'「{first.text}」(wght {first.wght}, ROND {first.rond})와 「{second.text}」(wght {second.wght}, ROND {second.rond})')
 
     for name, operation in (
-        ('열두 장', files), ('판과 테마', in_page), ('폭별 글자 크기', sizes),
+        ('열두 장', files), ('판과 테마', in_page), ('닫힌 구멍', closed_holes), ('몽돌 글자와 띠', foreground), ('폭별 글자 크기', sizes),
         ('보이는 어절 상자', words_in_image), ('이웃 쌍 근접 그림', pair_shot),
     ):
         checks.run(name, operation)

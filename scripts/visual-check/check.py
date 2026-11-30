@@ -9,15 +9,17 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 import banner_checks
+import header_checks
 import page_checks
 import revisions
+import site3
 from measurements import ROOT, Checks, contrast, layout_problems, new_page
 from page_checks import LONG
 
 
 def scenes(browser, url, out, checks):
     for theme in ('light', 'dark'):
-        for width in (1440, 768, 360):
+        for width in (1440, 768, 390, 360):
             def scene():
                 page = new_page(browser, viewport={'width': width, 'height': 900}, color_scheme=theme)
                 held = []
@@ -27,11 +29,21 @@ def scenes(browser, url, out, checks):
                 assert not problems, problems
                 prefix = f'{width}-{theme}'
                 page.screenshot(path=str(out / f'{prefix}-first.png'))
+                page.locator('.banner').screenshot(path=str(out / f'{prefix}-banner.png'))
                 full = out / f'{prefix}.png'
                 page.screenshot(path=str(full), full_page=True)
                 ratio = contrast(full, page.locator('#contrast-probe').bounding_box())
                 assert ratio >= 4.5, f'화소 대비 부족: {ratio:.2f}'
                 page.locator('#weights').screenshot(path=str(out / f'{prefix}-matrix.png'))
+                page.locator('#glyphs').screenshot(path=str(out / f'{prefix}-glyphs.png'))
+                page.locator('.glyph').nth(0).click()
+                page.locator('.glyph').nth(3).click()
+                page.locator('#glyphs').screenshot(path=str(out / f'{prefix}-glyphs-pressed.png'))
+                table = page.locator('.download-table-wrap')
+                table.screenshot(path=str(out / f'{prefix}-downloads.png'))
+                if width == 360:
+                    table.evaluate('el => el.scrollLeft = el.scrollWidth')
+                    table.screenshot(path=str(out / f'{prefix}-downloads-end.png'))
                 section = page.locator('#try')
                 section.screenshot(path=str(out / f'{prefix}-try.png'))
                 page.locator('#try-text').focus()
@@ -108,10 +120,10 @@ def operations(out, suites, command):
         return '실패' if any(name in failed for name in names) else '통과'
 
     rows = [
-        ('14 누른 뒤 초점', result('조작 조작 흐름'), '다시 시도 뒤 직접 살펴보기 글 칸에 초점이 돌아온다. 복사 결과는 단추 글로 알린다.'),
-        ('15 Tab과 Esc', result('조작 조작 흐름'), '굵기 슬라이더 다음 Tab이 복사 단추로 가고, 글 칸에서 Esc를 눌러도 입력이 그대로다. 글자판은 Enter와 Space, 터치 두 번으로 켜고 끈다.'),
-        ('16 최소 폭', result('새 200자', '새 9×9 표', '새 머리 한 줄', '장면 장면 360 light', '장면 장면 360 dark'),
-         '360px에서 띄어쓰기 없는 긴 글 200자를 넣어도 안쪽 스크롤과 가로 넘침이 없고, 9×9 표와 머리 메뉴가 넘치지 않는다.'),
+        ('14 누른 뒤 초점', result('조작 조작 흐름', '머리 바 메뉴와 초점'), '다시 시도 뒤 글 칸에 초점이 돌아오고, 메뉴와 초점 이동 때 머리 바가 대상을 가리지 않는다.'),
+        ('15 Tab과 Esc', result('조작 조작 흐름', '5차 문구와 파일 표', '머리 바 메뉴와 초점'), '굵기 슬라이더 다음 Tab이 복사 단추로 가고, 파일 표의 Tab은 다음 칸으로 간다. 글자판은 Enter와 Space, 터치로 켜고 끈다.'),
+        ('16 최소 폭', result('새 200자', '새 9×9 표', '새 머리 한 줄', '머리 바 스크롤과 배경', '스크롤바 가로 넘침과 고정 머리', '5차 문구와 파일 표', '5차 견본 크기와 칸', '5차 파일 줄 오른쪽 끝', '장면 장면 360 light', '장면 장면 360 dark'),
+         '360px에서 파일 표만 가로로 밀리며 둥글기 머리는 남고, 견본과 파일 링크가 잘리거나 겹치지 않는다.'),
         ('17 오류', result('1차 1 안내 줄과 진행 막대', '2차 1 단서와 상태 높이', '장면 장면 1440 light'),
          '전체 글꼴 요청을 끊으면 글 칸 아래 같은 높이의 안내 줄이 실패 안내와 다시 시도로 바뀐다.'),
         ('18 창 크기', result('조작 조작 흐름'), '360에서 1440으로 넓혔다가 되돌려도 입력한 글, 배치, 스크롤 위치가 그대로다.'),
@@ -148,12 +160,15 @@ def main():
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
-            suites = [banner_checks.run(browser, url, args.site, args.out), page_checks.run(browser, url, args.site), *revisions.run(browser, url, args.out)]
+            suites = [banner_checks.run(browser, url, args.site, args.out), page_checks.run(browser, url, args.site), *revisions.run(browser, url, args.out), site3.run(browser, url, args.site, args.out), header_checks.run(browser, url, args.out)]
             scene_checks = Checks('장면')
             scenes(browser, url, args.out, scene_checks)
             flow = Checks('조작')
             flow.run('조작 흐름', lambda: interaction(browser, url, args.out))
             suites += [scene_checks, flow]
+            browser.close()
+            browser = playwright.chromium.launch(ignore_default_args=['--hide-scrollbars'])
+            suites.append(header_checks.scrollbar_run(browser, url))
             browser.close()
     finally:
         server.shutdown()

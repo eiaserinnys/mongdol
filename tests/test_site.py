@@ -16,10 +16,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 DIST = Path(os.environ.get('MONGDOL_DIST', ROOT / 'dist'))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from build_full import distribution_files
 STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black')
 FONT_NAMES = {'MongdolVariable', *(f'Mongdol-{style}' for style in STYLES)}
-DOWNLOADS = {path.name for path in distribution_files(Path(), [(style, 0) for style in STYLES])} | {'Mongdol.zip'}
 INTRO = ('몽돌은 굵기와 둥글기를 자유롭게 조절할 수 있는 폰트입니다.', '몽돌은 Pretendard를 기반으로 만들어졌습니다.')
 BANNER_SIZES = {'wide': ((2400, 800), (1200, 400)), 'mid': ((2000, 1000), (1000, 500)), 'narrow': ((1200, 900), (600, 450))}
 BANNERS = {
@@ -113,8 +111,42 @@ def test_all_release_downloads(built):
     _, page = built
     prefix = 'https://github.com/eiaserinnys/mongdol/releases/latest/download/'
     downloads = [Path(urlparse(link).path).name for link in page.links if link.startswith(prefix)]
-    assert len(downloads) == 21
-    assert set(downloads) == DOWNLOADS
+    expected = {f'Mongdol-{style}.ttf' if rond == 100 else f'Mongdol-R{rond}-{style}.ttf'
+                for style in STYLES for rond in (0, 13, 25, 38, 50, 63, 75, 88, 100)}
+    expected |= {f'MongdolVariable-R{rond}.ttf' for rond in (0, 13, 25, 38, 50, 63, 75, 88, 100)}
+    expected |= {'MongdolVariable.ttf', 'MongdolVariable.woff2', 'Mongdol.zip', 'Mongdol-All.zip'}
+    assert set(downloads) == expected
+    assert all((DIST / name).is_file() for name in expected - {'Mongdol.zip'})
+
+
+def test_new_copy_and_download_cells(built):
+    out, _ = built
+    html = (out / 'index.html').read_text(encoding='utf-8')
+    assert '아홉 가지 굵기와 둥글기' in html
+    assert '몽돌은 굵기뿐만 아니라 모서리의 둥근 정도도 자유롭게 조절할 수 있는 폰트입니다.' in html
+    assert '글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀌어요.' in html
+    cells = re.findall(r'<span class="download-sample" style="font-weight:(\d+);font-variation-settings:\'ROND\' (\d+)">몽돌</span>', html)
+    assert [(int(w), int(r)) for w, r in cells] == [(w, r) for r in (0, 13, 25, 38, 50, 63, 75, 88, 100) for w in range(100, 1000, 100)]
+    variable = re.findall(r'<span class="variable-sample" style="font-variation-settings:\'ROND\' (\d+)">', html)
+    assert list(map(int, variable)) == [0, 13, 25, 38, 50, 63, 75, 88, 100]
+    assert '@keyframes variable-weight' in (out / 'style.css').read_text(encoding='utf-8')
+
+
+def test_banner_foreground_values():
+    builder = load_builder()
+    assert builder.BANNER_FOREGROUND == (('몽', 930, 100), ('돌', 930, 0))
+    assert .2 <= builder.BANNER_OPACITY <= .4
+    css = (ROOT / 'site/style.css').read_text(encoding='utf-8')
+    assert builder.banner_colors(css) == {'light': ('#202d27', '#a84728'), 'dark': ('#f1eee4', '#f2a17e')}
+    for kind, frame in builder.BANNER_FRAMES.items():
+        layout = builder.banner_foreground(DIST / 'MongdolVariable.ttf', kind)
+        assert layout == builder.banner_foreground(DIST / 'MongdolVariable.ttf', kind)
+        left, top, right, bottom = layout.box
+        assert abs((left + right) / 2 - frame.width / 3) <= frame.width * .02
+        assert abs((top + bottom) / 2 - frame.height / 2) <= frame.height * .03
+        assert left >= frame.width * .05 and top >= frame.height * .1 and bottom <= frame.height * .9
+        assert bottom - top <= frame.height * .62 + 1
+        assert .03 <= layout.halo / layout.em <= .05
 
 
 def test_workflow_and_builder_read_same_files():
