@@ -5,7 +5,7 @@ from urllib.parse import urlparse
 
 from PIL import Image
 
-from measurements import Checks, ink_grid, line_pitch, load_builder, neighbor_pairs, new_page, roundness_change, word_shape
+from measurements import Checks, ink_grid, line_pitch, load_builder, neighbor_pairs, new_page, word_shape
 
 BANNER_SIZES = {'wide': ((2400, 800), (1200, 400)), 'mid': ((2000, 1000), (1000, 500)), 'narrow': ((1200, 900), (600, 450))}
 BANNERS = {
@@ -18,7 +18,6 @@ BANNER_ALT = '몽돌 소개 글을 여러 굵기와 둥글기로 되풀이해 �
 SWEEP = sorted({*range(360, 1921, 20), 700, 701, 1199, 1200})
 VISIBLE_EM = (44, 100)
 WIDE_EM = 64
-ROUNDNESS_WIDTHS = (('narrow', 360), ('mid', 701), ('wide', 1200), ('wide', 1440))
 PAIR_SHOT = 'banner-pair-wide-light.png'
 IMAGE_JS = '''el => {
   const wrap = el.closest('.wrap'), style = getComputedStyle(wrap);
@@ -51,7 +50,6 @@ def run(browser, url, site, out):
     builder = load_builder()
     font = site / 'fonts/MongdolVariable.woff2'
     file_em = {}
-    shown = {}
 
     def em_per_pixel(name):
         if name not in file_em:
@@ -87,22 +85,22 @@ def run(browser, url, site, out):
 
     def sizes():
         page = new_page(browser, viewport={'width': SWEEP[0], 'height': 900})
-        wrong = []
+        shown, wrong = {}, []
         for width in SWEEP:
             values = shown_image(page, url, width, 'light')
-            shown[width] = (em_per_pixel(values['name']) * values['box']['width'], values['box']['width'])
+            shown[width] = em_per_pixel(values['name']) * values['box']['width']
             if not values['right']:
                 wrong.append(f'{width} {values["name"]}')
         page.close()
         for kind in BANNER_SIZES:
             widths = [width for width in SWEEP if banner_kind(width) == kind]
-            low, high = min(widths, key=lambda width: shown[width][0]), max(widths, key=lambda width: shown[width][0])
-            checks.notes.append(f'{kind} 판 보이는 글자 크기: 가장 작은 {shown[low][0]:.1f}px({low}), 가장 큰 {shown[high][0]:.1f}px({high})')
-        checks.notes.append(f'1440 넓은 판 보이는 글자 크기 {shown[1440][0]:.1f}px. 그림 파일에서 잰 줄 간격 ÷ 1.2 × 표시 배율, {len(SWEEP)}폭(360~1920 20px 간격과 700, 701, 1199, 1200)')
-        outside = {width: round(em, 1) for width, (em, _) in shown.items() if not VISIBLE_EM[0] <= em <= VISIBLE_EM[1]}
+            low, high = min(widths, key=shown.get), max(widths, key=shown.get)
+            checks.notes.append(f'{kind} 판 보이는 글자 크기: 가장 작은 {shown[low]:.1f}px({low}), 가장 큰 {shown[high]:.1f}px({high})')
+        checks.notes.append(f'1440 넓은 판 보이는 글자 크기 {shown[1440]:.1f}px. 그림 파일에서 잰 줄 간격 ÷ 1.2 × 표시 배율, {len(SWEEP)}폭(360~1920 20px 간격과 700, 701, 1199, 1200)')
+        outside = {width: round(em, 1) for width, em in shown.items() if not VISIBLE_EM[0] <= em <= VISIBLE_EM[1]}
         problems = [f'{VISIBLE_EM[0]}~{VISIBLE_EM[1]}px 밖 {outside}'] if outside else []
-        if shown[1440][0] < WIDE_EM:
-            problems.append(f'1440 넓은 판 글자 {shown[1440][0]:.1f}px')
+        if shown[1440] < WIDE_EM:
+            problems.append(f'1440 넓은 판 글자 {shown[1440]:.1f}px')
         if wrong:
             problems.append(f'판이 맞지 않음 {wrong}')
         assert not problems, problems
@@ -144,16 +142,9 @@ def run(browser, url, site, out):
         checks.notes.append(f'{PAIR_SHOT}: 넓은 판 2배 그림({frame.width}×{frame.height})을 줄이지 않고 자른 이웃 쌍 '
                             f'「{first.text}」(wght {first.wght}, ROND {first.rond})와 「{second.text}」(wght {second.wght}, ROND {second.rond})')
 
-    def roundness():
-        values = []
-        for kind, width in ROUNDNESS_WIDTHS:
-            change = roundness_change(builder, font, kind, round(shown[width][1]))
-            values.append(f'{kind} {width}px {change * 100:.1f}%')
-        checks.notes.append(f'둥글기만 0과 100으로 바꿔 같은 배치를 화면 크기로 그렸을 때 달라지는 잉크 화소 비율: {", ".join(values)}')
-
     for name, operation in (
         ('열두 장', files), ('판과 테마', in_page), ('폭별 글자 크기', sizes),
-        ('보이는 어절 상자', words_in_image), ('이웃 쌍 근접 그림', pair_shot), ('둥글기 차이', roundness),
+        ('보이는 어절 상자', words_in_image), ('이웃 쌍 근접 그림', pair_shot),
     ):
         checks.run(name, operation)
     return checks

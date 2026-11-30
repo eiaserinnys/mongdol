@@ -80,17 +80,6 @@ def neighbor_pairs(words):
             if (line, index + 1) in shapes and {word_shape(word), word_shape(shapes[(line, index + 1)])} == {'굵고 각진', '굵고 둥근'}]
 
 
-def roundness_change(builder, font_path, kind, display_width):
-    frame = builder.BANNER_FRAMES[kind]
-    words = builder.banner_words(font_path, kind)
-    size = (display_width, round(display_width * frame.height / frame.width))
-    sharp, rounded = (builder.banner_mask(font_path, kind, [word._replace(rond=value) for word in words]).resize(size, Image.Resampling.LANCZOS)
-                      for value in (0, 100))
-    sharp, rounded = (numpy.asarray(mask, dtype=int) for mask in (sharp, rounded))
-    ink = numpy.maximum(sharp, rounded) >= 128
-    return float((numpy.abs(sharp - rounded) >= 64).sum() / ink.sum())
-
-
 def contrast(image_path, box):
     image = Image.open(image_path).convert('RGB')
     x, y, width, height = (round(box[key]) for key in ('x', 'y', 'width', 'height'))
