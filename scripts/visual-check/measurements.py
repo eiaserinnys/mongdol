@@ -13,6 +13,7 @@ class Checks:
     def __init__(self, label):
         self.label = label
         self.failures = []
+        self.notes = []
 
     def run(self, name, operation):
         try:
@@ -52,13 +53,42 @@ def ink_grid(image, cells):
 def line_pitch(image, angle):
     alpha = image.getchannel('A').rotate(-angle, resample=Image.Resampling.BICUBIC)
     width, height = alpha.size
-    rows = numpy.asarray(alpha.crop((width // 4, height // 4, width * 3 // 4, height * 3 // 4)), dtype=float).sum(axis=1)
-    rows -= rows.mean()
+    rows = numpy.asarray(alpha.crop((width // 4, height // 8, width * 3 // 4, height * 7 // 8)), dtype=float).sum(axis=1)
+    rows = numpy.convolve(rows - rows.mean(), numpy.ones(len(rows) // 20) / (len(rows) // 20), mode='same')
     lags = range(8, len(rows) // 2)
     scores = [float(numpy.dot(rows[:-lag], rows[lag:])) / (len(rows) - lag) for lag in lags]
     floor = max(scores) / 2
-    return next(lags[index] for index in range(1, len(scores) - 1)
+    peak = next(index for index in range(1, len(scores) - 1)
                 if scores[index] >= floor and scores[index] >= scores[index - 1] and scores[index] >= scores[index + 1])
+    before, top, after = scores[peak - 1:peak + 2]
+    return lags[peak] + (before - after) / (2 * (before - 2 * top + after))
+
+
+def word_shape(word):
+    if word.wght <= 200:
+        return '가는'
+    if word.wght >= 650 and word.rond <= 10:
+        return '굵고 각진'
+    if word.wght >= 650 and word.rond >= 90:
+        return '굵고 둥근'
+    return '사이'
+
+
+def neighbor_pairs(words):
+    shapes = {(word.line, word.index): word for word in words if word.visible}
+    return [(word, shapes[(line, index + 1)]) for (line, index), word in shapes.items()
+            if (line, index + 1) in shapes and {word_shape(word), word_shape(shapes[(line, index + 1)])} == {'굵고 각진', '굵고 둥근'}]
+
+
+def roundness_change(builder, font_path, kind, display_width):
+    frame = builder.BANNER_FRAMES[kind]
+    words = builder.banner_words(font_path, kind)
+    size = (display_width, round(display_width * frame.height / frame.width))
+    sharp, rounded = (builder.banner_mask(font_path, kind, [word._replace(rond=value) for word in words]).resize(size, Image.Resampling.LANCZOS)
+                      for value in (0, 100))
+    sharp, rounded = (numpy.asarray(mask, dtype=int) for mask in (sharp, rounded))
+    ink = numpy.maximum(sharp, rounded) >= 128
+    return float((numpy.abs(sharp - rounded) >= 64).sum() / ink.sum())
 
 
 def contrast(image_path, box):

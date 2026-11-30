@@ -1,15 +1,17 @@
 import argparse
 import functools
 import http.server
+import subprocess
 import sys
 import threading
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
+import banner_checks
 import page_checks
 import revisions
-from measurements import Checks, contrast, layout_problems, new_page
+from measurements import ROOT, Checks, contrast, layout_problems, new_page
 from page_checks import LONG
 
 
@@ -118,13 +120,16 @@ def operations(out, suites, command):
     lines += [f'| {name} | {state} | {reason} |' for name, state, reason in rows]
     lines += ['', '| 대상 | 여는 법 | 첫 초점 | Enter | Esc | 닫은 뒤 초점 |', '| --- | --- | --- | --- | --- | --- |',
               '| 직접 살펴보기 글 칸 | 글 칸 누르기 또는 Tab | 글 칸(전체 글꼴을 불러옴) | 줄바꿈 | 입력 유지 | Tab으로 다음 슬라이더 |', '',
-              '## 검사 결과', '']
+              '## 배너 측정', '']
+    lines += [f'- {note}' for suite in suites for note in suite.notes]
+    lines += ['', f'증거 캡처: `1440-light-first.png`(1440 밝은 첫 화면), `360-dark.png`(360 어두운 전체), `{banner_checks.PAIR_SHOT}`(배너 이웃 쌍 근접)',
+              '', '## 검사 결과', '']
     all_failures = [failure for suite in suites for failure in suite.failures]
     lines += [f'- {failure}' for failure in all_failures] or ['실패 없음']
     before = out / 'before.md'
     if before.is_file():
         lines += ['', before.read_text(encoding='utf-8').strip()]
-    lines += ['', f'실행: `{command}`', '', f'산출물: `{out}` (장면 PNG, banner/ 배너 그림 여덟 장)', '']
+    lines += ['', f'실행: `{command}`', '', f'산출물: `{out}` (장면 PNG, banner/ 배너 그림 열두 장)', '']
     (out / 'operations.md').write_text('\n'.join(lines), encoding='utf-8')
 
 
@@ -143,7 +148,7 @@ def main():
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
-            suites = [page_checks.run(browser, url, args.site, args.out), *revisions.run(browser, url, args.out)]
+            suites = [banner_checks.run(browser, url, args.site, args.out), page_checks.run(browser, url, args.site), *revisions.run(browser, url, args.out)]
             scene_checks = Checks('장면')
             scenes(browser, url, args.out, scene_checks)
             flow = Checks('조작')
@@ -156,13 +161,14 @@ def main():
         thread.join()
     failures = [failure for suite in suites for failure in suite.failures]
     if args.before:
-        lines = ['## 구현 전 실패', '', f'고치기 전 코드에서 화면 검사 {len(failures)}건이 실패했다.', '']
+        commit = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
+        lines = ['## 구현 전 실패', '', f'고치기 전 코드({commit})에서 화면 검사 {len(failures)}건이 실패했다.', '']
         (args.out / 'before.md').write_text('\n'.join(lines + [f'- {failure}' for failure in failures]) + '\n', encoding='utf-8')
         print(f'구현 전 실패 {len(failures)}건 기록: {args.out / "before.md"}')
         sys.exit(0 if failures else 1)
     operations(args.out, suites, ' '.join(sys.argv))
     assert not failures, '\n'.join(failures)
-    print('화면 검사 통과: 3폭 2테마 장면, 배너 여덟 장, 9×9 표, 직접 살펴보기, 조작')
+    print('화면 검사 통과: 3폭 2테마 장면, 배너 열두 장과 폭별 글자 크기, 9×9 표, 직접 살펴보기, 조작')
 
 
 if __name__ == '__main__':

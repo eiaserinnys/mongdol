@@ -1,6 +1,5 @@
 import argparse
 import math
-import random
 import re
 import shutil
 from html.parser import HTMLParser
@@ -16,32 +15,42 @@ STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold'
 INPUT_FILES = ('MongdolVariable.ttf', 'MongdolVariable.woff2', *(f'Mongdol-{style}.woff2' for style in STYLES))
 BANNER_TEXT = ('몽돌은 굵기와 둥글기를 자유롭게 조절할 수 있는 폰트입니다.', '몽돌은 Pretendard를 기반으로 만들어졌습니다.')
 BANNER_ANGLE = 7
-BANNER_SEED = 1969
 BANNER_LINE_HEIGHT = 1.2
 BANNER_WORD_GAP = .3
 BANNER_LINE_SHIFT = 5
-BANNER_TABLE = (40, 24)
-THIN, BOLD, MIDDLE_WEIGHT = (60, 200), (800, 930), (250, 750)
-SHARP, ROUND, MIDDLE_ROUND = (0, 10), (90, 100), (20, 80)
-BANNER_BAG = ((THIN, SHARP), (THIN, ROUND), (BOLD, SHARP), (BOLD, ROUND), (MIDDLE_WEIGHT, MIDDLE_ROUND), (MIDDLE_WEIGHT, MIDDLE_ROUND))
+BANNER_STYLE_SHIFT = 4
+BANNER_STYLES = (
+    (900, 0), (900, 100), (90, 30),
+    (740, 100), (740, 0), (160, 100),
+    (820, 0), (820, 100), (60, 0),
+    (680, 100), (680, 0), (130, 70),
+)
 
 
 class BannerFrame(NamedTuple):
     width: int
     height: int
     em: int
+    start: int
 
 
 class BannerWord(NamedTuple):
     text: str
     wght: int
     rond: int
+    line: int
+    index: int
     x: float
     y: float
-    width: float
+    box: tuple
+    visible: bool
 
 
-BANNER_FRAMES = {'wide': BannerFrame(2400, 800, 68), 'narrow': BannerFrame(1200, 900, 88)}
+BANNER_FRAMES = {
+    'wide': BannerFrame(2400, 800, 130, 8),
+    'mid': BannerFrame(2000, 1000, 156, 6),
+    'narrow': BannerFrame(1200, 900, 176, 1),
+}
 
 
 class PageText(HTMLParser):
@@ -66,75 +75,61 @@ class PageText(HTMLParser):
             self.characters.update(data)
 
 
-def banner_styles():
-    rng = random.Random(BANNER_SEED)
-    lines, words = BANNER_TABLE
-    styles = []
-    while len(styles) < lines * words:
-        for weights, roundness in sorted(BANNER_BAG, key=lambda _: rng.random()):
-            styles.append(tuple(round(low + rng.random() * (high - low)) for low, high in (weights, roundness)))
-    return [styles[line * words:(line + 1) * words] for line in range(lines)]
-
-
-def banner_layout(font, frame):
-    words = ' '.join(BANNER_TEXT).split()
-    side = math.ceil(math.hypot(frame.width, frame.height)) + 2 * frame.em
-    placed = []
-    for line, row in enumerate(banner_styles()):
-        y = frame.em * (1 + line * BANNER_LINE_HEIGHT)
-        if y > side + frame.em:
-            return side, placed
-        x = 0.0
-        for index, (wght, rond) in enumerate(row):
-            if x > side:
-                break
-            text = words[(line * BANNER_LINE_SHIFT + index) % len(words)]
-            font.set_variation_by_axes([wght, rond])
-            width = font.getlength(text)
-            placed.append(BannerWord(text, wght, rond, x, y, width))
-            x += width + frame.em * BANNER_WORD_GAP
-        else:
-            raise ValueError(f'배너 무늬 표의 어절 {len(row)}개로 폭 {side}px를 채우지 못했습니다')
-    raise ValueError(f'배너 무늬 표의 줄 {BANNER_TABLE[0]}개로 높이 {side}px를 채우지 못했습니다')
-
-
-def banner_font(font_path, frame):
-    return ImageFont.truetype(str(font_path), frame.em, layout_engine=ImageFont.Layout.BASIC)
+def banner_side(frame):
+    return math.ceil(math.hypot(frame.width, frame.height)) + 2 * frame.em
 
 
 def banner_crop(side, frame):
     return (side - frame.width) // 2, (side - frame.height) // 2
 
 
-def banner_mask(font_path, kind):
-    frame = BANNER_FRAMES[kind]
-    font = banner_font(font_path, frame)
-    side, placed = banner_layout(font, frame)
-    canvas = Image.new('L', (side, side), 0)
-    draw = ImageDraw.Draw(canvas)
-    for word in placed:
-        font.set_variation_by_axes([word.wght, word.rond])
-        draw.text((word.x, word.y), word.text, font=font, fill=255, anchor='ls')
+def banner_font(font_path, frame):
+    return ImageFont.truetype(str(font_path), frame.em, layout_engine=ImageFont.Layout.BASIC)
+
+
+def rotated_box(ink, x, y, side, frame):
     left, top = banner_crop(side, frame)
-    rotated = canvas.rotate(BANNER_ANGLE, resample=Image.Resampling.BICUBIC)
-    return rotated.crop((left, top, left + frame.width, top + frame.height))
+    center = side / 2
+    cos, sin = math.cos(math.radians(BANNER_ANGLE)), math.sin(math.radians(BANNER_ANGLE))
+    corners = [(x + dx - center, y + dy - center) for dx in (ink[0], ink[2]) for dy in (ink[1], ink[3])]
+    xs = [center + dx * cos + dy * sin - left for dx, dy in corners]
+    ys = [center - dx * sin + dy * cos - top for dx, dy in corners]
+    return min(xs), min(ys), max(xs), max(ys)
 
 
 def banner_words(font_path, kind):
     frame = BANNER_FRAMES[kind]
-    side, placed = banner_layout(banner_font(font_path, frame), frame)
+    font = banner_font(font_path, frame)
+    side = banner_side(frame)
+    texts = ' '.join(BANNER_TEXT).split()
+    placed = []
+    line = 0
+    while (y := frame.em * (1 + line * BANNER_LINE_HEIGHT)) <= side + frame.em:
+        x, index = 0.0, 0
+        while x <= side:
+            text = texts[(frame.start + line * BANNER_LINE_SHIFT + index) % len(texts)]
+            wght, rond = BANNER_STYLES[(frame.start + line * BANNER_STYLE_SHIFT + index) % len(BANNER_STYLES)]
+            font.set_variation_by_axes([wght, rond])
+            box = rotated_box(font.getbbox(text, anchor='ls'), x, y, side, frame)
+            visible = 0 <= (box[0] + box[2]) / 2 < frame.width and 0 <= (box[1] + box[3]) / 2 < frame.height
+            placed.append(BannerWord(text, wght, rond, line, index, x, y, box, visible))
+            x += font.getlength(text) + frame.em * BANNER_WORD_GAP
+            index += 1
+        line += 1
+    return placed
+
+
+def banner_mask(font_path, kind, words):
+    frame = BANNER_FRAMES[kind]
+    font = banner_font(font_path, frame)
+    side = banner_side(frame)
+    canvas = Image.new('L', (side, side), 0)
+    draw = ImageDraw.Draw(canvas)
+    for word in words:
+        font.set_variation_by_axes([word.wght, word.rond])
+        draw.text((word.x, word.y), word.text, font=font, fill=255, anchor='ls')
     left, top = banner_crop(side, frame)
-    center = side / 2
-    cos, sin = math.cos(math.radians(BANNER_ANGLE)), math.sin(math.radians(BANNER_ANGLE))
-    visible = []
-    for word in placed:
-        dx = word.x + word.width / 2 - center
-        dy = word.y - frame.em * .35 - center
-        x = center + dx * cos + dy * sin - left
-        y = center - dx * sin + dy * cos - top
-        if 0 <= x < frame.width and 0 <= y < frame.height:
-            visible.append(word)
-    return visible
+    return canvas.rotate(BANNER_ANGLE, resample=Image.Resampling.BICUBIC).crop((left, top, left + frame.width, top + frame.height))
 
 
 def ink_colors(css):
@@ -148,7 +143,7 @@ def build_banners(font_path, css, images):
     images.mkdir(parents=True, exist_ok=True)
     colors = ink_colors(css)
     for kind, frame in BANNER_FRAMES.items():
-        large = banner_mask(font_path, kind)
+        large = banner_mask(font_path, kind, banner_words(font_path, kind))
         small = large.resize((frame.width // 2, frame.height // 2), Image.Resampling.LANCZOS)
         for theme, color in colors.items():
             for mask in (large, small):

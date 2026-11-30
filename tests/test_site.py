@@ -21,19 +21,22 @@ STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold'
 FONT_NAMES = {'MongdolVariable', *(f'Mongdol-{style}' for style in STYLES)}
 DOWNLOADS = {path.name for path in distribution_files(Path(), [(style, 0) for style in STYLES])} | {'Mongdol.zip'}
 INTRO = ('몽돌은 굵기와 둥글기를 자유롭게 조절할 수 있는 폰트입니다.', '몽돌은 Pretendard를 기반으로 만들어졌습니다.')
+BANNER_SIZES = {'wide': ((2400, 800), (1200, 400)), 'mid': ((2000, 1000), (1000, 500)), 'narrow': ((1200, 900), (600, 450))}
 BANNERS = {
     f'banner-{kind}-{theme}-{width}.webp': (width, height)
-    for kind, sizes in (('wide', ((2400, 800), (1200, 400))), ('narrow', ((1200, 900), (600, 450))))
+    for kind, sizes in BANNER_SIZES.items()
     for theme in ('light', 'dark')
     for width, height in sizes
 }
 MATRIX = [(weight, roundness) for weight in range(100, 1000, 100) for roundness in (0, 13, 25, 38, 50, 63, 75, 88, 100)]
-CORNERS = {
-    '얇고 각진': lambda word: word.wght <= 200 and word.rond <= 10,
-    '얇고 둥근': lambda word: word.wght <= 200 and word.rond >= 90,
-    '굵고 각진': lambda word: word.wght >= 800 and word.rond <= 10,
-    '굵고 둥근': lambda word: word.wght >= 800 and word.rond >= 90,
-}
+
+
+def shape(word):
+    if word.wght <= 200:
+        return '가는'
+    if word.wght >= 650:
+        return '굵고 각진' if word.rond <= 10 else '굵고 둥근' if word.rond >= 90 else '굵고 사이'
+    return '사이'
 
 
 class Page(HTMLParser):
@@ -134,15 +137,18 @@ def test_banner_images_and_picture(built):
 
 def test_banner_drawn_values():
     builder = load_builder()
-    assert 5 <= builder.BANNER_ANGLE <= 10
-    words = set(' '.join(INTRO).split())
-    for kind in ('wide', 'narrow'):
+    assert builder.BANNER_ANGLE == 7
+    intro = set(' '.join(INTRO).split())
+    for kind in BANNER_SIZES:
         drawn = builder.banner_words(DIST / 'MongdolVariable.ttf', kind)
         assert drawn == builder.banner_words(DIST / 'MongdolVariable.ttf', kind), f'{kind}: 두 번 만든 값이 다름'
-        assert {word.text for word in drawn} <= words, f'{kind}: 소개 글 밖 어절'
-        counts = Counter(next((name for name, test in CORNERS.items() if test(word)), '사이') for word in drawn)
-        for name in (*CORNERS, '사이'):
-            assert counts[name] >= 3, f'{kind}: {name} {counts[name]}번'
+        assert {word.text for word in drawn} <= intro, f'{kind}: 소개 글 밖 어절'
+        assert not [word for word in drawn if shape(word) == '굵고 사이'], f'{kind}: 굵은 어절에 둥글기 끝값이 아닌 값'
+        shapes = {(word.line, word.index): shape(word) for word in drawn if word.visible}
+        counts = Counter(shapes.values())
+        assert counts['굵고 각진'] >= 3 and counts['굵고 둥근'] >= 3 and counts['가는'] >= 2, f'{kind}: 보이는 어절 {dict(counts)}'
+        pairs = [place for place, name in shapes.items() if {name, shapes.get((place[0], place[1] + 1))} == {'굵고 각진', '굵고 둥근'}]
+        assert len(pairs) >= 2, f'{kind}: 굵고 각진 어절과 굵고 둥근 어절의 이웃 쌍 {len(pairs)}'
 
 
 def test_weight_matrix_cells(built):

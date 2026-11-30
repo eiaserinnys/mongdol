@@ -1,23 +1,10 @@
-import shutil
-from pathlib import Path
-from urllib.parse import urlparse
-
 from fontTools.ttLib import TTFont
-from PIL import Image
 
-from measurements import Checks, ink_grid, layout_problems, line_pitch, load_builder, new_page
+from measurements import Checks, layout_problems, new_page
 
 INTRO = ('몽돌은 굵기와 둥글기를 자유롭게 조절할 수 있는 폰트입니다.', '몽돌은 Pretendard를 기반으로 만들어졌습니다.')
 PRETENDARD = 'https://github.com/orioncactus/pretendard'
 NAV = [('굵기', '#weights'), ('글자판', '#glyphs'), ('써 보기', '#try'), ('받기', '#use')]
-BANNERS = {
-    (kind, theme, width): (width, height)
-    for kind, sizes in (('wide', ((2400, 800), (1200, 400))), ('narrow', ((1200, 900), (600, 450))))
-    for theme in ('light', 'dark')
-    for width, height in sizes
-}
-VISIBLE_EM = {1440: (32, 44), 360: (18, 28)}
-BANNER_ALT = '몽돌 소개 글을 여러 굵기와 둥글기로 되풀이해 쓴 그림'
 MATRIX_LABEL = '아홉 가지 굵기와 아홉 단계 둥글기로 쓴 돌'
 ROUNDNESS = (0, 13, 25, 38, 50, 63, 75, 88, 100)
 WEIGHTS = tuple(range(100, 1000, 100))
@@ -28,56 +15,8 @@ LONG = '몽돌처럼둥글고뾰족한글자를띄어쓰기없이길게이어쓴
 RARE = '뷁똠쀍햏'
 
 
-def hex_rgb(value):
-    return tuple(int(value[index:index + 2], 16) for index in (1, 3, 5))
-
-
-def run(browser, url, site, out):
+def run(browser, url, site):
     checks = Checks('새')
-
-    def banner_files():
-        folder = out / 'banner'
-        folder.mkdir(parents=True, exist_ok=True)
-        for (kind, theme, width), size in BANNERS.items():
-            path = site / 'images' / f'banner-{kind}-{theme}-{width}.webp'
-            assert path.stat().st_size <= 500 * 1024, f'{path.name} {path.stat().st_size} bytes'
-            with Image.open(path) as image:
-                assert (image.format, image.mode, image.size) == ('WEBP', 'RGBA', size), f'{path.name} {image.format} {image.mode} {image.size}'
-                cells = ink_grid(image, 4)
-            assert min(cells) >= .03, f'{path.name} 가장 빈 칸 잉크 {min(cells):.3f}'
-            shutil.copy2(path, folder / path.name)
-
-    def banner_in_page():
-        builder = load_builder()
-        measured = {}
-        for width in (1440, 768, 360):
-            kind = 'narrow' if width <= 700 else 'wide'
-            for theme in ('light', 'dark'):
-                page = new_page(browser, viewport={'width': width, 'height': 900}, color_scheme=theme)
-                page.goto(url, wait_until='networkidle')
-                image = page.locator('picture.banner img')
-                assert image.get_attribute('alt') == BANNER_ALT
-                values = image.evaluate('''el => {
-                  const wrap = el.closest('.wrap'), style = getComputedStyle(wrap);
-                  return {src: el.currentSrc, loaded: el.complete && el.naturalWidth > 0, width: el.getBoundingClientRect().width,
-                          inner: wrap.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-                          ink: getComputedStyle(document.documentElement).getPropertyValue('--ink').trim()};
-                }''')
-                name = Path(urlparse(values['src']).path).name
-                assert name.startswith(f'banner-{kind}-{theme}-'), f'{width}px {theme}: {name}'
-                assert values['loaded'], f'{width}px {theme}: 그림을 못 읽음'
-                assert abs(values['width'] - values['inner']) <= 1, f'{width}px 그림 {values["width"]:.1f} 안쪽 {values["inner"]:.1f}'
-                with Image.open(site / 'images' / name) as picture:
-                    opaque = {color[:3] for _, color in picture.getcolors(1 << 24) if color[3] == 255}
-                    pitch = line_pitch(picture, builder.BANNER_ANGLE) * values['width'] / picture.width
-                assert opaque == {hex_rgb(values['ink'])}, f'{name} 글자 색 {sorted(opaque)[:4]} 토큰 {values["ink"]}'
-                if width in VISIBLE_EM:
-                    em = pitch / builder.BANNER_LINE_HEIGHT
-                    low, high = VISIBLE_EM[width]
-                    assert low <= em <= high, f'{width}px {kind} 그림에서 잰 글자 {em:.1f}px'
-                    measured[width] = round(em, 1)
-                page.close()
-        print(f'배너 그림에서 잰 글자 크기: {measured}', flush=True)
 
     def first_screen():
         page = new_page(browser, viewport={'width': 1440, 'height': 900}, reduced_motion='no-preference')
@@ -226,8 +165,7 @@ def run(browser, url, site, out):
             context.close()
 
     for name, operation in (
-        ('배너 여덟 장', banner_files), ('배너 판과 테마', banner_in_page), ('첫 화면', first_screen),
-        ('머리 한 줄', header_line), ('9×9 표', matrix), ('직접 살펴보기 슬라이더', try_section),
+        ('첫 화면', first_screen), ('머리 한 줄', header_line), ('9×9 표', matrix), ('직접 살펴보기 슬라이더', try_section),
         ('조각에 없는 글자', full_font_on_new_letter), ('200자', long_text), ('스크립트 없는 화면', no_script),
     ):
         checks.run(name, operation)
