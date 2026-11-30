@@ -86,7 +86,7 @@ h3 { font-size: var(--type-lead); margin: 0 0 var(--space-6); }
 .download-table thead th:nth-child(2) { width: 80px; }
 .download-table tbody th, .download-table td { border-top: var(--border-width) solid var(--line); }
 .download-table a { border-radius: calc(var(--radius-floor) + var(--space-1)); display: flex; min-width: 44px; min-height: 64px; flex-direction: column; align-items: center; justify-content: center; text-decoration: none; white-space: nowrap; font-size: var(--type-meta); }
-@media (hover: hover) { .download-table a:hover { background: var(--sun); color: var(--sun-ink); box-shadow: inset 0 0 0 var(--space-1) var(--bg); } }
+@media (hover: hover) { .download-table a { position: relative; isolation: isolate; } .download-table a:hover { color: var(--sun-ink); } .download-table a:hover::before { content: ''; position: absolute; inset: var(--space-1); z-index: -1; border-radius: var(--radius-floor); background: var(--sun); } }
 .download-sample, .variable-sample { font-size: clamp(20px, (100cqi - 128px) / 9 * .36, 32px); line-height: 1.3; }
 .variable-sample span { animation: variable-weight 3.6s ease-in-out infinite; }
 @keyframes variable-weight { 0%, 100% { font-weight: 100; } 50% { font-weight: 900; } }
