@@ -224,13 +224,20 @@ def build_banners(font_path, css, images):
         _, masks, halo = foreground_masks(font_path, kind)
         background = ImageChops.subtract(background, halo).point(lambda value: round(value * BANNER_OPACITY))
         for theme, (ink, accent) in colors.items():
-            image = Image.new('RGBA', background.size, ink)
+            image = Image.new('RGBA', background.size, accent)
             image.putalpha(background)
             for mask, color in zip(masks, (accent, ink)):
                 layer = Image.new('RGBA', mask.size, color)
                 layer.putalpha(mask)
                 image.alpha_composite(layer)
-            for rendered in (image, image.resize((frame.width // 2, frame.height // 2), Image.Resampling.LANCZOS)):
+            size = (frame.width // 2, frame.height // 2)
+            reduced = Image.new('RGBA', size, accent)
+            reduced.putalpha(background.resize(size, Image.Resampling.LANCZOS))
+            for mask, color in zip(masks, (accent, ink)):
+                layer = Image.new('RGBA', size, color)
+                layer.putalpha(mask.resize(size, Image.Resampling.LANCZOS))
+                reduced.alpha_composite(layer)
+            for rendered in (image, reduced):
                 rendered.save(images / f'banner-{kind}-{theme}-{rendered.width}.webp', lossless=True, method=6)
 
 

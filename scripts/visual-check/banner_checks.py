@@ -104,6 +104,10 @@ def run(browser, url, site, out):
             for theme, (ink, accent) in colors.items():
                 for scale in (1, 2):
                     image = np.asarray(Image.open(site / 'images' / f'banner-{kind}-{theme}-{width // scale}.webp').convert('RGBA'))
+                    halo_scaled = halo if scale == 1 else halo.resize((width // scale, height // scale), Image.Resampling.LANCZOS).filter(ImageFilter.MaxFilter(5))
+                    background = (np.asarray(halo_scaled) == 0) & (image[:, :, 3] >= 1) & (image[:, :, 3] < 245)
+                    distance = np.abs(image[:, :, :3].astype(int) - hex_rgb(accent))
+                    assert np.any(background) and np.mean(np.all(distance[background] <= (0 if scale == 1 else 16), axis=1)) >= .99, (kind, theme, scale, '배경 색')
                     boxes = []
                     for mask, color in zip(masks, (accent, ink)):
                         distance = np.abs(image[:, :, :3].astype(int) - hex_rgb(color))

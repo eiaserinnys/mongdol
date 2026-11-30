@@ -1,5 +1,9 @@
 import argparse
 import functools
+import io
+
+import numpy as np
+from PIL import Image
 import http.server
 import subprocess
 import sys
@@ -61,6 +65,86 @@ def scenes(browser, url, out, checks):
                 assert not problems, problems
                 page.close()
             checks.run(f'장면 {width} {theme}', scene)
+
+
+def colors(browser, url, out):
+    expected = {
+        'light': '#fafdff #e1f1fc #143049 #4b6479 #0b78c2 #ffffff #bcd6ea #0b78c2 #ffd23f #143049'.split(),
+        'dark': '#0f2236 #183a58 #f4f9fd #b0c8dc #8fd0ff #0f2236 #3a5a78 #ffd84d #ffd84d #0f2236'.split(),
+    }
+    keys = 'bg surface ink muted accent accent-ink line focus sun sun-ink'.split()
+    for theme in expected:
+        for width in (1440, 390):
+            page = new_page(browser, viewport={'width': width, 'height': 900}, color_scheme=theme)
+            page.goto(url, wait_until='networkidle')
+            values = page.evaluate("keys => keys.map(k => getComputedStyle(document.documentElement).getPropertyValue('--' + k).trim())", keys)
+            assert values == expected[theme], (theme, values)
+            rgb = lambda h: 'rgb(' + ', '.join(str(int(h[i:i+2], 16)) for i in (1, 3, 5)) + ')'
+            palette = dict(zip(keys, map(rgb, values)))
+            def style(locator, prop): return locator.evaluate('(el, prop) => getComputedStyle(el)[prop]', prop)
+            assert style(page.locator('.brand-mark').first, 'backgroundColor') == palette['sun']
+            button = page.locator('.primary').first
+            assert (style(button, 'backgroundColor'), style(button, 'color')) == (palette['sun'], palette['sun-ink'])
+            button.hover()
+            assert (style(button, 'backgroundColor'), style(button, 'color')) == (palette['accent'], palette['accent-ink'])
+            if width == 1440: page.screenshot(path=str(out / f'{width}-{theme}-primary-hover.png'))
+            glyph = page.locator('.glyph').first
+            glyph.click()
+            assert (style(glyph, 'backgroundColor'), style(glyph, 'color')) == (palette['sun'], palette['sun-ink'])
+            assert style(page.locator('.glyph').nth(1), 'backgroundColor') == palette['bg']
+            cell = page.locator('.download-table a').first
+            before = cell.bounding_box()
+            cell.hover()
+            after = cell.bounding_box()
+            assert (style(cell, 'backgroundColor'), style(cell, 'boxShadow'), style(cell, 'color')) == ('rgba(0, 0, 0, 0)', 'none', palette['sun-ink'])
+            pseudo = cell.evaluate("el => { const s = getComputedStyle(el, '::before'); return [s.content, s.backgroundColor, s.borderRadius, s.top, s.right, s.bottom, s.left] }")
+            assert pseudo == ['\"\"', palette['sun'], '12px', '4px', '4px', '4px', '4px'], pseudo
+            assert abs(before['width'] - after['width']) <= 1 and abs(before['height'] - after['height']) <= 1
+            if width == 1440 and theme == 'light': page.screenshot(path=str(out / '1440-light-cell-hover.png'))
+            page.close()
+    context = browser.new_context(viewport={'width': 390, 'height': 900}, has_touch=True, is_mobile=True)
+    page = context.new_page()
+    page.goto(url, wait_until='networkidle')
+    assert not page.evaluate("matchMedia('(hover: hover)').matches")
+    cell = page.locator('.download-table a').first
+    cell.evaluate("el => el.addEventListener('click', e => e.preventDefault(), {once: true})")
+    cell.tap()
+    assert cell.evaluate("el => getComputedStyle(el).backgroundColor") == 'rgba(0, 0, 0, 0)'
+    assert cell.evaluate("el => getComputedStyle(el, '::before').content") == 'none'
+    context.close()
+
+
+def cell_ring(browser, url, out, theme):
+    page = new_page(browser, viewport={'width': 1440, 'height': 900}, color_scheme=theme, device_scale_factor=2)
+    try:
+        page.goto(url, wait_until='networkidle')
+        cell = page.locator('.download-table a').first
+        cell.hover()
+        box = cell.bounding_box()
+        colors = page.evaluate("""() => ['--bg', '--sun'].map(k => getComputedStyle(document.documentElement).getPropertyValue(k).trim())""")
+        bg, sun = [np.array(tuple(bytes.fromhex(value[1:])), dtype=float) for value in colors]
+        image = Image.open(io.BytesIO(page.screenshot())).convert('RGB')
+        pixels = np.asarray(image, dtype=float)
+        x0, y0, width, height = (box[k] for k in ('x', 'y', 'width', 'height'))
+        left, top = max(0, int((x0 - 12) * 2)), max(0, int((y0 - 12) * 2))
+        right, bottom = min(image.width, int((x0 + width + 40) * 2)), min(image.height, int((y0 + height + 12) * 2))
+        crop = image.crop((left, top, right, bottom))
+        crop.resize((crop.width * 4, crop.height * 4), Image.Resampling.NEAREST).save(out / f'1440-{theme}-cell-hover-zoom.png')
+        yy, xx = np.indices(pixels.shape[:2])
+        x, y = (xx + .5) / 2, (yy + .5) / 2
+        outer = (x >= x0 - 1) & (x < x0 + width + 1) & (y >= y0 - 1) & (y < y0 + height + 1)
+        inner = (x + .25 > x0 + 4) & (x - .25 < x0 + width - 4) & (y + .25 > y0 + 4) & (y - .25 < y0 + height - 4)
+        values = pixels[outer & ~inner]
+        direction = sun - bg
+        t = np.clip((values - bg) @ direction / (direction @ direction), 0, 1)
+        distance = np.max(np.abs(values - (bg + t[:, None] * direction)), axis=1)
+        yellow = (distance <= 12) & (t > .05)
+        assert not yellow.any(), f'{theme}: 노란 화소 {yellow.sum()}개, 최대 t={t[yellow].max():.3f}'
+        for x_css in (x0 + 6, x0 + width - 6):
+            sample = pixels[int((y0 + height / 2) * 2), int(x_css * 2)]
+            assert np.max(np.abs(sample - sun)) <= 2, (theme, sample, sun)
+    finally:
+        page.close()
 
 
 def interaction(browser, url, out):
@@ -134,7 +218,7 @@ def operations(out, suites, command):
               '| 직접 살펴보기 글 칸 | 글 칸 누르기 또는 Tab | 글 칸(전체 글꼴을 불러옴) | 줄바꿈 | 입력 유지 | Tab으로 다음 슬라이더 |', '',
               '## 배너 측정', '']
     lines += [f'- {note}' for suite in suites for note in suite.notes]
-    lines += ['', f'증거 캡처: `1440-light-first.png`(1440 밝은 첫 화면), `360-dark.png`(360 어두운 전체), `{banner_checks.PAIR_SHOT}`(배너 이웃 쌍 근접)',
+    lines += ['', f'증거 캡처: `1440-light-first.png`(1440 밝은 첫 화면), `360-dark.png`(360 어두운 전체), `{banner_checks.PAIR_SHOT}`(배너 이웃 쌍 근접), `1440-light-cell-hover-zoom.png`, `1440-dark-cell-hover-zoom.png`(표 칸 근접)',
               '', '## 검사 결과', '']
     all_failures = [failure for suite in suites for failure in suite.failures]
     lines += [f'- {failure}' for failure in all_failures] or ['실패 없음']
@@ -165,6 +249,9 @@ def main():
             scenes(browser, url, args.out, scene_checks)
             flow = Checks('조작')
             flow.run('조작 흐름', lambda: interaction(browser, url, args.out))
+            flow.run('색상', lambda: colors(browser, url, args.out))
+            for theme in ('light', 'dark'):
+                flow.run(f'노란 고리 없음 {theme}', lambda: cell_ring(browser, url, args.out, theme))
             suites += [scene_checks, flow]
             browser.close()
             browser = playwright.chromium.launch(ignore_default_args=['--hide-scrollbars'])
