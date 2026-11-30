@@ -1,3 +1,55 @@
-# 몽돌 (Mongdol)
+# 몽돌 Mongdol
 
-Pretendard를 바탕으로 굵기와 둥글기 축을 둔 글꼴입니다. 준비 중입니다.
+뾰족하게도 둥글게도 쓰는 글꼴. 몽돌은 길형진의 [Pretendard](https://github.com/orioncactus/pretendard)를 바탕으로 만든 한글 글꼴입니다.
+
+[몽돌 직접 써보기](https://mongdol.eiaserinnys.me) | [글꼴 내려받기](https://github.com/eiaserinnys/mongdol/releases/latest)
+
+![몽돌 글꼴 견본: 뾰족하게, 둥글게](docs/specimen.png)
+
+## 가변 축
+
+| 축 | 범위 | 표현 |
+| --- | --- | --- |
+| `wght` | 45–930 | 가늘게부터 굵게까지 |
+| `ROND` | 0–100 | 0 Sharp, 50 Soft, 100 Round |
+
+가변 글꼴과 아홉 가지 고정 굵기를 TTF와 WOFF2로 제공합니다. 고정 굵기는 둥글기 100입니다. 전체 TTF는 릴리스의 `Mongdol.zip`으로 받을 수 있습니다.
+
+## 웹에서 쓰기
+
+```css
+@font-face {
+  font-family: 'Mongdol';
+  src: url('https://mongdol.eiaserinnys.me/fonts/MongdolVariable.woff2') format('woff2');
+  font-weight: 45 930;
+  font-style: normal;
+}
+
+.mongdol {
+  font-family: 'Mongdol', sans-serif;
+  font-weight: 650;
+  font-variation-settings: 'ROND' 50;
+}
+```
+
+고정 굵기 WOFF2도 같은 `fonts/` 경로에서 사용할 수 있습니다. 예: `Mongdol-Regular.woff2`.
+
+## 소스에서 만들기
+
+Python 가상환경을 만들고 의존성을 설치한 뒤 Pretendard 원본을 가져와 빌드합니다. 전체 글꼴 생성에는 시간이 걸립니다.
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/fetch_source.py
+.venv/bin/python scripts/build_full.py --out dist
+.venv/bin/python scripts/build_site.py --dist dist --out build/site
+```
+
+## 라이선스
+
+[SIL Open Font License 1.1](OFL.txt). Pretendard는 길형진의 저작물입니다. 몽돌은 Pretendard를 바탕으로 한 파생 글꼴입니다.
+
+## English
+
+Mongdol is a Korean typeface derived from Pretendard. Its variable font moves between sharp and round with the `ROND` axis and supports a continuous weight axis. Variable and nine static weights are available under the SIL Open Font License 1.1.
