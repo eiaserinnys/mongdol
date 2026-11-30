@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 
 import banner_checks
 import header_checks
+import og_checks
 import page_checks
 import revisions
 import site3
@@ -218,7 +219,7 @@ def operations(out, suites, command):
               '| 직접 살펴보기 글 칸 | 글 칸 누르기 또는 Tab | 글 칸(전체 글꼴을 불러옴) | 줄바꿈 | 입력 유지 | Tab으로 다음 슬라이더 |', '',
               '## 배너 측정', '']
     lines += [f'- {note}' for suite in suites for note in suite.notes]
-    lines += ['', f'증거 캡처: `1440-light-first.png`(1440 밝은 첫 화면), `360-dark.png`(360 어두운 전체), `{banner_checks.PAIR_SHOT}`(배너 이웃 쌍 근접), `1440-light-cell-hover-zoom.png`, `1440-dark-cell-hover-zoom.png`(표 칸 근접)',
+    lines += ['', f'증거 캡처: `1440-light-first.png`(1440 밝은 첫 화면), `360-dark.png`(360 어두운 전체), `{banner_checks.PAIR_SHOT}`(배너 이웃 쌍 근접), `1440-light-cell-hover-zoom.png`, `1440-dark-cell-hover-zoom.png`(표 칸 근접), ' + ', '.join(f'`{name}`' for name in og_checks.OG_SHOTS) + '(공유 미리보기 그림)',
               '', '## 검사 결과', '']
     all_failures = [failure for suite in suites for failure in suite.failures]
     lines += [f'- {failure}' for failure in all_failures] or ['실패 없음']
@@ -244,7 +245,7 @@ def main():
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
-            suites = [banner_checks.run(browser, url, args.site, args.out), page_checks.run(browser, url, args.site), *revisions.run(browser, url, args.out), site3.run(browser, url, args.site, args.out), header_checks.run(browser, url, args.out)]
+            suites = [banner_checks.run(browser, url, args.site, args.out), page_checks.run(browser, url, args.site), *revisions.run(browser, url, args.out), site3.run(browser, url, args.site, args.out), header_checks.run(browser, url, args.out), og_checks.run(browser, url, args.site, args.out)]
             scene_checks = Checks('장면')
             scenes(browser, url, args.out, scene_checks)
             flow = Checks('조작')
@@ -270,7 +271,7 @@ def main():
         sys.exit(0 if failures else 1)
     operations(args.out, suites, ' '.join(sys.argv))
     assert not failures, '\n'.join(failures)
-    print('화면 검사 통과: 3폭 2테마 장면, 배너 열두 장과 폭별 글자 크기, 9×9 표, 직접 살펴보기, 조작')
+    print('화면 검사 통과: 3폭 2테마 장면, 배너 열두 장과 폭별 글자 크기, 9×9 표, 직접 살펴보기, 조작, 공유 미리보기 그림')
 
 
 if __name__ == '__main__':

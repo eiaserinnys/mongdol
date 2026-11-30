@@ -8,10 +8,11 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlparse
 
+import numpy as np
 import pytest
 import yaml
 from fontTools.ttLib import TTFont
-from PIL import Image
+from PIL import Image, ImageChops, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = Path(os.environ.get('MONGDOL_DIST', ROOT / 'dist'))
@@ -25,6 +26,20 @@ BANNERS = {
     for kind, sizes in BANNER_SIZES.items()
     for theme in ('light', 'dark')
     for width, height in sizes
+}
+BANNER_ALT = '몽돌이라고 크게 쓴 글자 뒤로 소개 글을 여러 굵기와 둥글기로 되풀이해 쓴 그림'
+OG_META = {
+    'og:title': '몽돌: 뾰족하게, 둥글게',
+    'og:description': '둥글기를 움직여 보는 가변 글꼴',
+    'description': '뾰족하게도 둥글게도 쓰는 가변 글꼴, 몽돌.',
+    'og:image': 'https://mongdol.eiaserinnys.me/og.png',
+    'og:image:type': 'image/png',
+    'og:image:width': '1200',
+    'og:image:height': '630',
+    'og:image:alt': BANNER_ALT,
+    'og:type': 'website',
+    'og:url': 'https://mongdol.eiaserinnys.me/',
+    'twitter:card': 'summary_large_image',
 }
 MATRIX = [(weight, roundness) for weight in range(100, 1000, 100) for roundness in (0, 13, 25, 38, 50, 63, 75, 88, 100)]
 
@@ -44,6 +59,7 @@ class Page(HTMLParser):
         self.links = []
         self.picture = []
         self.cells = []
+        self.meta = {}
         self.ignored = 0
         self.in_picture = False
 
@@ -54,6 +70,8 @@ class Page(HTMLParser):
         for name in ('placeholder', 'aria-label', 'alt'):
             if name in attrs:
                 self.text.append(attrs[name])
+        if tag == 'meta' and (attrs.get('property') or attrs.get('name')):
+            self.meta[attrs.get('property') or attrs.get('name')] = attrs.get('content')
         if tag == 'a' and 'href' in attrs:
             self.links.append(attrs['href'])
         if tag == 'picture':
@@ -211,3 +229,57 @@ def test_color_tokens_and_specimen():
     assert all(image.getpixel(p) == rgb(colors['bg']) for p in ((0, 0), (image.width-1, 0), (0, image.height-1), (image.width-1, image.height-1)))
     pixels = set(image.get_flattened_data())
     assert rgb(colors['accent']) in pixels and rgb(colors['ink']) in pixels
+
+
+def rgb(value):
+    return np.array(tuple(bytes.fromhex(value[1:])), dtype=int)
+
+
+def test_og_meta(built):
+    _, page = built
+    assert {key: page.meta.get(key) for key in OG_META} == OG_META
+
+
+def test_og_image(built):
+    out, _ = built
+    builder = load_builder()
+    path = out / 'og.png'
+    assert path.stat().st_size <= 307200, f'og.png {path.stat().st_size} bytes'
+    with Image.open(path) as image:
+        assert (image.format, image.size) == ('PNG', (1200, 630)) and image.mode in ('RGB', 'P'), (image.format, image.size, image.mode)
+        assert 'transparency' not in image.info
+        pixels = np.asarray(image.convert('RGB'), dtype=int)
+    css = (out / 'style.css').read_text(encoding='utf-8')
+    bg = rgb(re.findall(r'--bg:\s*(#[0-9a-fA-F]{6})', css)[0])
+    ink, accent = map(rgb, builder.banner_colors(css)['light'])
+    colors, counts = np.unique(pixels.reshape(-1, 3), axis=0, return_counts=True)
+    assert tuple(colors[counts.argmax()]) == tuple(bg)
+    plain = np.all(pixels == bg, axis=2)
+
+    _, masks, halo = builder.foreground_masks(DIST / 'MongdolVariable.ttf', 'og')
+    halo = np.asarray(halo)
+    near = np.asarray(ImageChops.lighter(*masks).filter(ImageFilter.MaxFilter(5))) > 0
+    band = (halo == 255) & ~near
+    assert band.any() and plain[band].all(), f'몽돌 띠에 --bg가 아닌 화소 {int((~plain[band]).sum())}개'
+    for mask, color in zip(masks, (accent, ink)):
+        core = np.asarray(mask.filter(ImageFilter.MinFilter(5))) >= 250
+        assert core.any() and np.mean(np.all(pixels[core] == color, axis=1)) >= .99, f'{color} 글자 안쪽 색'
+
+    y, x = np.nonzero(np.all(pixels == accent, axis=2) | np.all(pixels == ink, axis=2))
+    left, top, right, bottom = x.min(), y.min(), x.max() + 1, y.max() + 1
+    assert abs((left + right) / 2 - 600) <= 1200 * .02 and abs((top + bottom) / 2 - 315) <= 630 * .03, (left, top, right, bottom)
+    assert right - left <= 1200 * (2 / 3 - .1) + 1 and bottom - top <= 630 * .62 + 1, (left, top, right, bottom)
+
+    words = pixels[(halo == 0) & ~plain]
+    assert len(words), '뒤 글 화소 없음'
+    direction = accent - bg
+    t = (words - bg) @ direction / (direction @ direction)
+    distance = np.max(np.abs(words - (bg + t[:, None] * direction)), axis=1)
+    on_line = (distance <= 3) & (t <= builder.BANNER_OPACITY + .02)
+    assert np.mean(on_line) >= .99, f'뒤 글 화소 중 선분 위 {np.mean(on_line):.4f}'
+
+    height, width = plain.shape
+    for row in range(4):
+        for column in range(4):
+            cell = plain[height * row // 4:height * (row + 1) // 4, width * column // 4:width * (column + 1) // 4]
+            assert 1 - cell.mean() >= .03, f'칸 ({row}, {column}) 잉크 {1 - cell.mean():.3f}'
