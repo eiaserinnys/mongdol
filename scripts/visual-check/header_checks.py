@@ -87,7 +87,7 @@ def run(browser, url, out):
                 target = page.locator(selector).first
                 target.focus()
                 assert target.bounding_box()['y'] >= page.locator('.header-bar').bounding_box()['height'] - .5, (width, selector)
-            for previous, selector in (('.glyph:last-child', '#try-text'), ('#weight', '#copy-css')):
+            for previous, selector in (('.glyph:last-child', '#try-text'), ('#weight', '#making a'), ('#making a', '#copy-css')):
                 page.locator(previous).focus()
                 page.keyboard.press('Tab')
                 target = page.locator(selector)

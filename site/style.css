@@ -69,6 +69,12 @@ input[type='range'] { width: 100%; margin: 0; accent-color: var(--accent); curso
 .glyph[aria-pressed="true"] { background: var(--sun); color: var(--sun-ink); }
 .glyph[aria-pressed="true"], .glyph:not([data-toggled]):focus-visible { font-variation-settings: 'wght' 650, 'ROND' 0; }
 @media (hover: hover) { .glyph:not([data-toggled]):hover { font-variation-settings: 'wght' 650, 'ROND' 0; } }
+.making-figure { display: block; width: 100%; max-width: calc(var(--content-width) / 2); height: auto; padding: var(--border-width); }
+.making-piece, .making-merged { stroke: var(--accent); stroke-width: calc(var(--border-width) * 2); vector-effect: non-scaling-stroke; }
+.making-piece { fill: var(--accent); fill-opacity: .3; }
+.making-merged { fill: var(--surface); }
+.making-round { fill: var(--ink); }
+.making-arrow { fill: var(--muted); }
 .code-panel { background: var(--surface); padding: var(--space-6); border-radius: var(--radius-root); }
 .code-head { display: flex; align-items: center; gap: var(--space-4); font-size: var(--type-meta); font-weight: 700; color: var(--muted); }
 .code-head > span:first-child, .code-head button { flex: none; white-space: nowrap; }

@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 
 import banner_checks
 import header_checks
+import making_checks
 import og_checks
 import page_checks
 import revisions
@@ -44,6 +45,7 @@ def scenes(browser, url, out, checks):
                 page.locator('.glyph').nth(0).click()
                 page.locator('.glyph').nth(3).click()
                 page.locator('#glyphs').screenshot(path=str(out / f'{prefix}-glyphs-pressed.png'))
+                page.locator('#making').screenshot(path=str(out / f'{prefix}-making.png'))
                 table = page.locator('.download-table-wrap')
                 table.screenshot(path=str(out / f'{prefix}-downloads.png'))
                 if width == 360:
@@ -189,7 +191,9 @@ def interaction(browser, url, out):
     assert page.locator('#weight').input_value() == '45'
     assert '"wght" 45' in text.evaluate('el => getComputedStyle(el).fontVariationSettings')
     page.keyboard.press('Tab')
-    assert page.locator('#copy-css').evaluate('el => document.activeElement === el'), '굵기 다음 초점이 복사 단추가 아님'
+    assert page.locator('#making a').evaluate('el => document.activeElement === el'), '굵기 다음 초점이 제작기 링크가 아님'
+    page.keyboard.press('Tab')
+    assert page.locator('#copy-css').evaluate('el => document.activeElement === el'), '제작기 링크 다음 초점이 복사 단추가 아님'
     text.press('Escape')
     assert text.input_value() == entered
     glyph = page.locator('.glyph').first
@@ -205,21 +209,24 @@ def operations(out, suites, command):
         return '실패' if any(name in failed for name in names) else '통과'
 
     rows = [
-        ('14 누른 뒤 초점', result('조작 조작 흐름', '머리 바 메뉴와 초점'), '다시 시도 뒤 글 칸에 초점이 돌아오고, 메뉴와 초점 이동 때 머리 바가 대상을 가리지 않는다.'),
-        ('15 Tab과 Esc', result('조작 조작 흐름', '5차 문구와 파일 표', '머리 바 메뉴와 초점'), '굵기 슬라이더 다음 Tab이 복사 단추로 가고, 파일 표의 Tab은 다음 칸으로 간다. 글자판은 Enter와 Space, 터치로 켜고 끈다.'),
-        ('16 최소 폭', result('새 200자', '새 9×9 표', '새 머리 한 줄', '머리 바 스크롤과 배경', '스크롤바 가로 넘침과 고정 머리', '5차 문구와 파일 표', '5차 견본 크기와 칸', '5차 파일 줄 오른쪽 끝', '장면 장면 360 light', '장면 장면 360 dark'),
-         '360px에서 파일 표만 가로로 밀리며 둥글기 머리는 남고, 견본과 파일 링크가 잘리거나 겹치지 않는다.'),
+        ('14 누른 뒤 초점', result('조작 조작 흐름', '머리 바 메뉴와 초점'), '다시 시도 뒤 글 칸에 초점이 돌아오고, 메뉴와 초점 이동 때 머리 바가 대상을 가리지 않는다. 서소영의 서재 링크는 같은 탭에서 글로 가는 보통 링크라 누른 뒤 초점을 옮기는 동작이 없다.'),
+        ('15 Tab과 Esc', result('조작 조작 흐름', '5차 문구와 파일 표', '머리 바 메뉴와 초점'), '굵기 슬라이더 다음 Tab이 서소영의 서재 링크로, 그다음 Tab이 복사 단추로 가고, 파일 표의 Tab은 다음 칸으로 간다. 글자판은 Enter와 Space, 터치로 켜고 끈다.'),
+        ('16 최소 폭', result('새 200자', '새 9×9 표', '새 머리 한 줄', '만든 방법 자리와 세 칸', '머리 바 스크롤과 배경', '스크롤바 가로 넘침과 고정 머리', '5차 문구와 파일 표', '5차 견본 크기와 칸', '5차 파일 줄 오른쪽 끝', '장면 장면 360 light', '장면 장면 360 dark'),
+         '360px에서 파일 표만 가로로 밀리며 둥글기 머리는 남고, 견본과 파일 링크가 잘리거나 겹치지 않는다. 만든 방법 그림은 세 칸이 한 줄에 있고 칸마다 글자 높이가 80px 이상이다.'),
         ('17 오류', result('1차 1 안내 줄과 진행 막대', '2차 1 단서와 상태 높이', '장면 장면 1440 light'),
-         '전체 글꼴 요청을 끊으면 글 칸 아래 같은 높이의 안내 줄이 실패 안내와 다시 시도로 바뀐다.'),
-        ('18 창 크기', result('조작 조작 흐름'), '360에서 1440으로 넓혔다가 되돌려도 입력한 글, 배치, 스크롤 위치가 그대로다.'),
+         '전체 글꼴 요청을 끊으면 글 칸 아래 같은 높이의 안내 줄이 실패 안내와 다시 시도로 바뀐다. 만든 방법 그림은 페이지 안 SVG라 따로 받는 것이 없어 로딩과 실패 상태가 없다.'),
+        ('18 창 크기', result('조작 조작 흐름', '만든 방법 창 크기'), '360에서 1440으로 넓혔다가 되돌려도 입력한 글, 배치, 스크롤 위치가 그대로다. 만든 방법 그림은 1440에서 360으로 줄였다가 되돌리면 폭에 맞춰 다시 선다.'),
     ]
     lines = ['# 화면 조작 결과', '', '| 항목 | 결과 | 근거 |', '| --- | --- | --- |']
     lines += [f'| {name} | {state} | {reason} |' for name, state, reason in rows]
     lines += ['', '| 대상 | 여는 법 | 첫 초점 | Enter | Esc | 닫은 뒤 초점 |', '| --- | --- | --- | --- | --- | --- |',
               '| 직접 살펴보기 글 칸 | 글 칸 누르기 또는 Tab | 글 칸(전체 글꼴을 불러옴) | 줄바꿈 | 입력 유지 | Tab으로 다음 슬라이더 |', '',
+              '만든 방법 절의 대화상자, 시트, 팝오버, 메뉴, 줄 안 편집: 없음', '',
               '## 배너 측정', '']
-    lines += [f'- {note}' for suite in suites for note in suite.notes]
-    lines += ['', f'증거 캡처: `1440-light-first.png`(1440 밝은 첫 화면), `360-dark.png`(360 어두운 전체), `{banner_checks.PAIR_SHOT}`(배너 이웃 쌍 근접), `1440-light-cell-hover-zoom.png`, `1440-dark-cell-hover-zoom.png`(표 칸 근접), ' + ', '.join(f'`{name}`' for name in og_checks.OG_SHOTS) + '(공유 미리보기 그림)',
+    lines += [f'- {note}' for suite in suites if suite.label != '만든 방법' for note in suite.notes]
+    lines += ['', '## 만든 방법 절', '']
+    lines += [f'- {note}' for suite in suites if suite.label == '만든 방법' for note in suite.notes]
+    lines += ['', f'증거 캡처: `1440-light-first.png`(1440 밝은 첫 화면), `360-dark.png`(360 어두운 전체), `{banner_checks.PAIR_SHOT}`(배너 이웃 쌍 근접), `1440-light-cell-hover-zoom.png`, `1440-dark-cell-hover-zoom.png`(표 칸 근접), ' + ', '.join(f'`{name}`' for name in og_checks.OG_SHOTS) + '(공유 미리보기 그림), `1440-light-making.png`와 `360-dark-making.png`(만든 방법 절, 두 테마와 네 폭), `360-light-making-link-focus.png`(링크 초점)',
               '', '## 검사 결과', '']
     all_failures = [failure for suite in suites for failure in suite.failures]
     lines += [f'- {failure}' for failure in all_failures] or ['실패 없음']
@@ -245,7 +252,7 @@ def main():
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
-            suites = [banner_checks.run(browser, url, args.site, args.out), page_checks.run(browser, url, args.site), *revisions.run(browser, url, args.out), site3.run(browser, url, args.site, args.out), header_checks.run(browser, url, args.out), og_checks.run(browser, url, args.site, args.out)]
+            suites = [banner_checks.run(browser, url, args.site, args.out), page_checks.run(browser, url, args.site), *revisions.run(browser, url, args.out), site3.run(browser, url, args.site, args.out), header_checks.run(browser, url, args.out), og_checks.run(browser, url, args.site, args.out), making_checks.run(browser, url, args.out)]
             scene_checks = Checks('장면')
             scenes(browser, url, args.out, scene_checks)
             flow = Checks('조작')
@@ -271,7 +278,7 @@ def main():
         sys.exit(0 if failures else 1)
     operations(args.out, suites, ' '.join(sys.argv))
     assert not failures, '\n'.join(failures)
-    print('화면 검사 통과: 3폭 2테마 장면, 배너 열두 장과 폭별 글자 크기, 9×9 표, 직접 살펴보기, 조작, 공유 미리보기 그림')
+    print('화면 검사 통과: 3폭 2테마 장면, 배너 열두 장과 폭별 글자 크기, 9×9 표, 직접 살펴보기, 만든 방법, 조작, 공유 미리보기 그림')
 
 
 if __name__ == '__main__':

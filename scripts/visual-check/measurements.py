@@ -86,8 +86,8 @@ def layout_problems(page):
     return page.evaluate('''() => {
       const problems = [];
       if (document.documentElement.scrollWidth > innerWidth) problems.push('가로 넘침');
-      const edges = [...document.querySelectorAll('.header, .hero, #weights, #glyphs .wrap, #try, #use, .footer')].map(el => el.getBoundingClientRect());
-      if (edges.length !== 7 || edges.some(r => Math.abs(r.left - edges[0].left) > 1 || Math.abs(r.right - edges[0].right) > 1)) problems.push('화면 가장자리 정렬');
+      const edges = [...document.querySelectorAll('.header, .hero, #weights, #glyphs .wrap, #try, #making, #use, .footer')].map(el => el.getBoundingClientRect());
+      if (edges.length !== 8 || edges.some(r => Math.abs(r.left - edges[0].left) > 1 || Math.abs(r.right - edges[0].right) > 1)) problems.push('화면 가장자리 정렬');
       for (const el of document.querySelectorAll('body *')) {
         if (el.closest('.download-table-wrap')) continue;
         const style = getComputedStyle(el), rect = el.getBoundingClientRect();
