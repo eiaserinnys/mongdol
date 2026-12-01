@@ -1,6 +1,7 @@
 import argparse
 import json
 import time
+from collections import Counter
 from pathlib import Path
 
 from fontTools.ttLib import TTFont
@@ -9,8 +10,9 @@ from build_full import VARIABLE, distribution_files, elapsed
 from common import PRET_VF
 from full_cache import code_hash, source_workspace
 from full_contract import audit_names, inspect_files, inspect_statics, shaping_reports, source_instances
-from full_quality import cohorts, hangul_apex_reports, inspect_outlines, interpolation_reports, ks_hangul, measure_shape, stage_counts
-from full_raster import sharp_raster, specimens
+from full_quality import (cohorts, hangul_apex_reports, hangul_seam_reports, inspect_outlines, interpolation_reports,
+                          ks_hangul, measure_shape, stage_counts)
+from full_raster import seam_sheets, sharp_raster, specimens
 
 
 def write_report(out, source, data, results, seconds):
@@ -40,14 +42,26 @@ def write_report(out, source, data, results, seconds):
     total_composites = sum(source["glyf"][name].isComposite() for name in source.getGlyphOrder())
     apex = results["apex"]
     ks_apex = len(set(ks_hangul()).intersection(apex))
+    smaller = sum(stages["한글"][stage] for stage in ("reduced", "corners", "reduced corners"))
+    recovered = results["recovered"]
+    recovered_stages = " · ".join(f"{stage} {count}" for stage, count in sorted(Counter(recovered.values()).items()))
+    seams = results["seams"]
+    seam_values = f"홈 있는 한글 {seams['count']}자"
+    worse = seams.get("worse", {})
+    if "worse" in seams:
+        seam_values += (f" / 기준 글꼴 {seams['reference_count']}자 / 새로 생기거나 6단위 넘게 깊어진 {len(worse)}자 "
+                        f"(윤곽이 다른 한글 {seams['changed']}자)")
     rows = [
         ("글리프·cmap·advance", f"{size:,}자 / cmap {len(source.getBestCmap()):,} / 구성 차이 {len(results['identity'])} / "
          f"폭 차이 가변 {masters}·고정 {statics}", "14,757자, 원본과 구성·폭 일치",
          size == 14757 and not (results["identity"] or masters or statics)),
         ("안전망", f"원본 {original}자({original/size:.2%}) / 한글 {korean_original}자({korean_original/11172:.2%}) / "
          f"KS {ks_original}자 / 원본 모양 한글 {fallback or '없음'} / 반지름 축소 {reduced}자({reduced/size:.2%}) / 측정 실패 {failures} / 합성 {total_composites:,}자 검사, "
-         f"독립 윤곽 {len(data['repairs'])}자", "전체 ≤1%, KS 0자, 한글 ≤5자, 축소 ≤3%, 예외 0",
-         len(glyphs) == size and original/size <= .01 and korean_original <= 5 and ks_original == 0 and reduced/size <= .03 and not failures),
+         f"독립 윤곽 {len(data['repairs'])}자 / 한글 덜 깎인 글자 {smaller}자 / "
+         f"합집합 모서리 채택 한글 {len(recovered)}자({recovered_stages or '없음'})",
+         "전체 ≤1%, KS 0자, 한글 ≤5자, 축소 ≤3%, 예외 0, 한글 덜 깎인 글자 ≤230자",
+         len(glyphs) == size and original/size <= .01 and korean_original <= 5 and ks_original == 0 and reduced/size <= .03 and not failures
+         and smaller <= 230),
         ("꼬임·방향", f"꼬임 {len(geometry['twists'])} / 방향 {len(geometry['flips'])} / "
          f"원본 동일 꼬임 제외 {len(geometry['excluded_twists'])} / 측정 오류 {len(geometry['errors'])}", "0·0·0",
          not (geometry["twists"] or geometry["flips"] or geometry["errors"])),
@@ -72,6 +86,8 @@ def write_report(out, source, data, results, seconds):
          f"{sum(seconds.values()):,.2f}초", "한도 없음", True),
         ("합친 한글 윤곽의 직각", f"KS {ks_apex}자 / 전체 {len(apex)}자({len(apex)/11172:.2%})",
          "KS 0자, 전체 ≤1%", ks_apex == 0 and len(apex) <= 111),
+        ("이음매 홈", seam_values, "홈 있는 한글 ≤300자, 새로 생기거나 깊어진 ≤5자",
+         seams["count"] <= 300 and len(worse) <= 5),
     ]
     lines = ["| 기준 | 값 | 한도 | 판정 |", "|---|---|---|---|"]
     for i, (criterion, actual, limit, passed) in enumerate(rows, 1):
@@ -97,6 +113,14 @@ def write_report(out, source, data, results, seconds):
             line = f"- {ch} {findings}"
             print(line, flush=True)
             lines.append(line)
+    if worse:
+        lines.extend(["", "## 홈이 새로 생기거나 깊어진 한글", ""])
+        for ch, row in worse.items():
+            findings = " · ".join(f"wght {weight} {depth} {point}"
+                                  for weight, notches in row["notches"].items() for depth, point in notches)
+            line = f"- {ch} {row['before']} → {row['after']}: {findings}"
+            print(line, flush=True)
+            lines.append(line)
     lines.extend(["", "## 처리 시간", "", *[f"- {name} {value:,.2f}초" for name, value in seconds.items()],
                   "", "## 파일 크기", "", *[f"- {name} {value:,}바이트" for name, value in results["sizes"].items()],
                   "", "## 원본과 같은 보고", "",
@@ -108,7 +132,7 @@ def write_report(out, source, data, results, seconds):
     return all(row[-1] for row in rows)
 
 
-def check_distribution(dist, out, source_path):
+def check_distribution(dist, out, source_path, reference=None):
     start = time.monotonic()
     directory = source_workspace(source_path)
     index = json.loads((directory / "glyphs.json").read_text())
@@ -148,13 +172,19 @@ def check_distribution(dist, out, source_path):
         interpolation, excluded = interpolation_reports(directory)
         shape = measure_shape(dist, directory, groups, glyphs)
         apex = hangul_apex_reports(dist, source)
+        recovered = {chr(cp): glyphs[name]["replaced_stage"] for cp, name in sorted(cmap.items())
+                     if 0xAC00 <= cp <= 0xD7A3 and glyphs[name].get("replaced_stage")}
+        seams = hangul_seam_reports(dist, directory, reference)
+        if reference:
+            seam_sheets(dist, out, reference, recovered, seams["worse"])
         seconds = stamp["seconds"]
         elapsed(seconds, "검사", start)
         results = dict(stages=stages, identity=identity, ots=ots, sizes=sizes, names=names, variation_tables=variation_tables,
                        name_errors=name_errors, shaping=shaping, sharp_raster=sharp, static_widths=static_widths,
                        static_overlap=overlaps, static_raster=static_raster, geometry=geometry,
                        interpolation=interpolation, excluded_interpolation=excluded, shape=shape,
-                       composite_repairs=index["repairs"], fallback=fallback, ks_fallback=ks_fallback, apex=apex)
+                       composite_repairs=index["repairs"], fallback=fallback, ks_fallback=ks_fallback, apex=apex,
+                       recovered=recovered, seams=seams)
         (out / "details.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
         return write_report(out, source, index, results, seconds)
 
@@ -163,8 +193,10 @@ def main():
     parser = argparse.ArgumentParser(description="Check the complete Mongdol font distribution")
     parser.add_argument("--dist", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--reference", type=Path, help="released variable TTF to compare seam notches against")
     args = parser.parse_args()
-    return 0 if check_distribution(args.dist.resolve(), args.out.resolve(), Path(PRET_VF)) else 1
+    reference = args.reference.resolve() if args.reference else None
+    return 0 if check_distribution(args.dist.resolve(), args.out.resolve(), Path(PRET_VF), reference) else 1
 
 
 if __name__ == "__main__":

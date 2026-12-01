@@ -9,6 +9,7 @@ from measure_helpers import outside_distance, self_intersects
 from merge_topology import split_at_crossing, split_overlapping
 from outline_checks import outline_failures
 from retraces import trim_retraces
+from seam_notch import NOTCH_DEPTH, glyph_seams
 from stroke_checks import invalid_stroke_ends, stroke_details
 from union import segments, to_path
 
@@ -138,6 +139,30 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
             partitioned = overlap_masters()
         return rounded(partitioned, options)
 
+    def seams(outlines):
+        return glyph_seams(source, {w: outlines[w, 100] for w in WEIGHTS})
+
+    def prefer_union_corners(outlines, rows, stage):
+        kept = outlines, rows, stage, history, metadata
+        if preserve_turns:
+            return kept
+        before = seams(outlines)
+        if stage == "overlap" and before.depth <= NOTCH_DEPTH:
+            return kept
+        visible, visible_rows, failures = check(
+            "overlap visible", lambda: round_overlaps(dict(overlap_cfg, visible_recovery=True)), count)
+        if failures:
+            return kept
+        after = seams(visible)
+        limit = NOTCH_DEPTH if stage == "overlap" else max(NOTCH_DEPTH, before.depth)
+        if after.depth > limit or after.sharp > before.sharp:
+            return kept
+        metadata.pop("source_outline", None)
+        metadata.pop("reduced_weights", None)
+        metadata.update(visible_recovery=True, replaced_stage=stage,
+                        notch_depth={"before": before.depth, "after": after.depth})
+        return visible, visible_rows, "overlap", history, metadata
+
     count = len(source[400])
     overlap, overlap_rows, invalid = check("overlap", lambda: round_overlaps(overlap_cfg), count)
     if partitioned:
@@ -145,7 +170,7 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
         if overlap is None:
             invalid = set(range(count))
     if not invalid:
-        return overlap, overlap_rows, "overlap", history, metadata
+        return prefer_union_corners(overlap, overlap_rows, "overlap")
 
     reduced_cfg = dict(overlap_cfg, radius_factors={index: 0.5 for index in invalid})
     fill_failures = {"outside source", "shape outside corner regions"}
@@ -157,22 +182,22 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
             local, local_rows, local_failures = check("reduced weights", lambda: round_overlaps(localized_cfg), count)
             if not local_failures:
                 metadata["reduced_weights"] = sorted(radius_weights)
-                return local, local_rows, "reduced", history, metadata
+                return prefer_union_corners(local, local_rows, "reduced")
 
     reduced, reduced_rows, remaining = check("reduced", lambda: round_overlaps(reduced_cfg), count)
     if not remaining:
-        return reduced, reduced_rows, "reduced", history, metadata
+        return prefer_union_corners(reduced, reduced_rows, "reduced")
 
     corner_cfg = dict(overlap_cfg, corner_only=remaining,
                       corner_regions={w: comparisons[w].in_corner for w in WEIGHTS})
     corners, corner_rows, corner_failures = check("corners", lambda: round_overlaps(corner_cfg), count)
     if not corner_failures:
-        return corners, corner_rows, "corners", history, metadata
+        return prefer_union_corners(corners, corner_rows, "corners")
 
     corner_cfg["radius_factors"] = dict.fromkeys(corner_failures, 0.5)
     corners, corner_rows, corner_failures = check("reduced corners", lambda: round_overlaps(corner_cfg), count)
     if not corner_failures:
-        return corners, corner_rows, "reduced corners", history, metadata
+        return prefer_union_corners(corners, corner_rows, "reduced corners")
 
     if corners is not None and set(history["reduced corners"]) <= fill_failures:
         witnesses = metadata["fill_witnesses"]["reduced corners"]
@@ -190,14 +215,14 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
             local, local_rows, local_failures = check(
                 "local corners", lambda: round_overlaps(dict(localized, corner_factors=factors)), count)
             if not local_failures:
-                return local, local_rows, "reduced corners", history, metadata
+                return prefer_union_corners(local, local_rows, "reduced corners")
 
         untrimmed = overlap_masters(trim=False)
         source_options = dict(localized, corner_only=range(len(untrimmed[400])), visible_recovery=True)
         original, original_rows, original_failures = check(
             "source corners", lambda: rounded(untrimmed, source_options), len(untrimmed[400]))
         if not original_failures:
-            return original, original_rows, "corners", history, metadata
+            return prefer_union_corners(original, original_rows, "corners")
 
     def partly_sharp():
         out, rows = corners or reduced or overlap, corner_rows or reduced_rows or overlap_rows
@@ -207,7 +232,7 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
     if corners is not None or reduced is not None or overlap is not None:
         out, rows, failures = check("original", partly_sharp, count)
         if not failures:
-            return out, rows, "original", history, metadata
+            return prefer_union_corners(out, rows, "original")
 
     originals = {(w, rond): source[w] for w in WEIGHTS for rond in RONDS}
     rows = reduced_rows or overlap_rows
@@ -221,4 +246,4 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
         row.update(e=0.0, r=0.0, note="unsafe", capped=False, round_curve=False, stroke_end=False,
                    enter=(row["v"], row["d1"]), exit=(row["v"], row["d2"]))
     metadata["source_outline"] = True
-    return originals, rows, "original", history, metadata
+    return prefer_union_corners(originals, rows, "original")

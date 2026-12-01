@@ -105,6 +105,7 @@ def write_glyph_index(directory, paths, composites, repairs):
         rows[name] = dict(path=str(path.relative_to(directory)), stage=record.get("stage", record["status"]),
                           source_outline=bool(record.get("source_outline")),
                           partial=bool(record.get("merged_with_overlaps")),
+                          replaced_stage=record.get("replaced_stage"),
                           measurement_failed="original measurement" in record.get("failures", {}))
     rows.update({name: {"stage": "composite"} for _, name, _ in composites if name not in paths})
     (directory / "glyphs.json").write_text(json.dumps({"glyphs": rows, "repairs": repairs},
