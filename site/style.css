@@ -93,10 +93,12 @@ h3 { font-size: var(--type-lead); margin: 0 0 var(--space-6); }
 .download-table a { border-radius: calc(var(--radius-floor) + var(--space-1)); display: flex; min-width: 44px; min-height: 64px; flex-direction: column; align-items: center; justify-content: center; text-decoration: none; white-space: nowrap; font-size: var(--type-meta); }
 @media (hover: hover) { .download-table a { position: relative; isolation: isolate; } .download-table a:hover { color: var(--sun-ink); } .download-table a:hover::before { content: ''; position: absolute; inset: var(--space-1); z-index: -1; border-radius: var(--radius-floor); background: var(--sun); } }
 .download-sample { font-size: clamp(20px, (100cqi - 128px) / 9 * .36, 32px); line-height: 1.3; }
-.variable-guide { margin-block: var(--space-4) var(--space-8); }
-.variable-guide p { margin-block: var(--space-2); }
+.variable-guide { color: var(--muted); margin: 0 0 var(--space-8); padding-bottom: var(--space-6); border-bottom: var(--border-width) solid var(--line); }
+.variable-guide p { margin: 0; }
+.variable-guide p + p { margin-top: var(--space-2); }
 .download-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-8); padding-block: var(--space-4); border-bottom: var(--border-width) solid var(--line); }
-.download-row:first-child { border-top: var(--border-width) solid var(--line); }
+.downloads > .download-row:first-of-type { padding-top: 0; padding-bottom: var(--space-2); border-bottom: 0; }
+.download-row small { font-size: var(--type-meta); color: var(--muted); display: inline-block; margin-left: var(--space-1); }
 .download-row a { white-space: nowrap; }
 .download-row > a:last-child { grid-column-end: -1; justify-self: end; }
 .footer { display: flex; justify-content: space-between; gap: var(--space-8); padding-block: var(--space-12); border-top: var(--border-width) solid var(--line); }
@@ -118,6 +120,7 @@ h3 { font-size: var(--type-lead); margin: 0 0 var(--space-6); }
   .glyph { font-size: calc((100cqi - 3 * var(--space-2)) / 4 * .82); }
   .download-sample { font-size: var(--type-lead); }
   .download-row { gap: var(--space-4); }
+  .download-row small { display: block; margin-left: 0; margin-top: var(--space-1); }
 }
 @media (max-width: 420px) { .font-status { min-height: calc(var(--status-height) + var(--space-6)); } }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .glyph { transition: none; } }

@@ -9,6 +9,100 @@ ROUNDNESS = (0, 13, 25, 38, 50, 63, 75, 88, 100)
 STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black')
 
 
+def download_details(browser, url, out, checks):
+    for theme in ('light', 'dark'):
+        for width in (1440, 701, 360):
+            page = new_page(browser, viewport={'width': width, 'height': 900}, color_scheme=theme)
+            page.goto(url, wait_until='networkidle')
+            page.evaluate('document.fonts.ready')
+            metrics = page.evaluate('''() => {
+              const root = document.documentElement, heading = document.querySelector('.downloads h3').getBoundingClientRect();
+              const row = document.querySelector('.downloads > .download-row'), rowStyle = getComputedStyle(row);
+              const label = row.querySelector('span'), labelRect = label.getBoundingClientRect();
+              const name = document.createRange(); name.selectNode(label.firstChild);
+              const nameRect = name.getBoundingClientRect(), small = label.querySelector('small');
+              const smallRect = small.getBoundingClientRect(), smallRange = document.createRange();
+              smallRange.selectNodeContents(small);
+              const guide = document.querySelector('.variable-guide'), paragraphs = guide.querySelectorAll('p');
+              const first = paragraphs[0].getBoundingClientRect(), last = paragraphs[1].getBoundingClientRect();
+              const table = document.querySelector('.download-table-wrap').getBoundingClientRect();
+              const probe = document.createElement('span'); probe.style.color = 'var(--muted)';
+              document.body.append(probe); const muted = getComputedStyle(probe).color; probe.remove();
+              const rows = [...document.querySelectorAll('.download-row')].map(el => {
+                const rect = el.getBoundingClientRect(), text = el.querySelector('span').getBoundingClientRect();
+                const links = [...el.querySelectorAll('a')].map(a => a.getBoundingClientRect());
+                return {right: rect.right - links.at(-1).right, overlap: text.right - links[0].left};
+              });
+              const sizeText = document.querySelector('.download-row:last-child span').firstChild;
+              const match = sizeText.textContent.match(/\\d+.MB/);
+              const range = document.createRange();
+              if (match) { range.setStart(sizeText, match.index); range.setEnd(sizeText, match.index + match[0].length); }
+              return {
+                headingGap: labelRect.top - heading.bottom, labelGap: first.top - labelRect.bottom,
+                tableGap: table.top - last.bottom, border: parseFloat(rowStyle.borderBottomWidth),
+                smallSize: parseFloat(getComputedStyle(small).fontSize), tokenSize: parseFloat(getComputedStyle(root).getPropertyValue('--type-meta')),
+                smallColor: getComputedStyle(small).color, guideColors: [...paragraphs].map(p => getComputedStyle(p).color), muted,
+                smallLines: new Set([...smallRange.getClientRects()].map(r => Math.round(r.top))).size,
+                sameLine: smallRect.top < nameRect.bottom && smallRect.bottom > nameRect.top,
+                nextLine: smallRect.top >= nameRect.bottom, rows,
+                overflow: root.scrollWidth - innerWidth,
+                sizeSpace: match && match[0].charCodeAt(match[0].length - 3),
+                sizeLines: new Set([...range.getClientRects()].map(r => Math.round(r.top))).size,
+              };
+            }''')
+
+            def spacing():
+                assert 0 <= metrics['headingGap'] <= 24.5, metrics
+                assert 0 <= metrics['labelGap'] <= 12.5 and metrics['labelGap'] < metrics['headingGap'] and metrics['border'] == 0, metrics
+                assert metrics['tableGap'] >= metrics['headingGap'] + 8, metrics
+
+            def secondary():
+                assert metrics['smallSize'] == metrics['tokenSize'] == 13, metrics
+                assert metrics['smallColor'] == metrics['muted'] and all(color == metrics['muted'] for color in metrics['guideColors']), metrics
+                assert metrics['smallLines'] == 1 and (metrics['nextLine'] if width == 360 else metrics['sameLine']), metrics
+                assert metrics['overflow'] <= 0 and all(abs(row['right']) <= .5 and row['overlap'] <= 0 for row in metrics['rows']), metrics
+
+            def size():
+                assert metrics['sizeSpace'] == 160 and metrics['sizeLines'] == 1, metrics
+
+            checks.run(f'간격 {width} {theme}', spacing)
+            checks.run(f'보조 글 {width} {theme}', secondary)
+            checks.run(f'묶음 크기 {width} {theme}', size)
+            checks.notes.append(f"{width}px {theme}: 제목→받기 {metrics['headingGap']:.2f}px, 받기→사용법 {metrics['labelGap']:.2f}px, 사용법→표 {metrics['tableGap']:.2f}px")
+            page.locator('.header-bar').evaluate("el => el.style.position = 'static'")
+            page.locator('.downloads').screenshot(path=str(out / f'{width}-{theme}-downloads-section.png'))
+            page.locator('.code-panel').screenshot(path=str(out / f'{width}-{theme}-css-example.png'))
+            page.close()
+
+    def interactions():
+        for width in (701, 360):
+            page = new_page(browser, viewport={'width': width, 'height': 900})
+            page.goto(url, wait_until='networkidle')
+            wrapper = page.locator('.download-table-wrap')
+            heads = page.locator('.download-table thead th:first-child, .download-table tbody th:first-child')
+            start = heads.evaluate_all('els => els.map(el => el.getBoundingClientRect().left)')
+            for fraction in (.5, 1):
+                wrapper.evaluate('(el, fraction) => el.scrollLeft = (el.scrollWidth - el.clientWidth) * fraction', fraction)
+                assert wrapper.evaluate('el => el.scrollLeft > 0'), width
+                positions = heads.evaluate_all('els => els.map(el => el.getBoundingClientRect().left)')
+                assert all(abs(a - b) <= 1 for a, b in zip(start, positions)), (width, fraction, positions)
+            targets = [page.locator('#copy-css'), page.locator('.downloads > .download-row').first.locator('a').nth(0),
+                       page.locator('.downloads > .download-row').first.locator('a').nth(1), wrapper,
+                       page.locator('.download-table tbody td a').first]
+            targets[0].focus()
+            for target in targets[1:]:
+                page.keyboard.press('Tab')
+                assert target.evaluate('el => document.activeElement === el'), (width, target)
+                result = target.evaluate('''el => {
+                  const s = getComputedStyle(el), r = el.getBoundingClientRect(), header = document.querySelector('.header-bar').getBoundingClientRect();
+                  return {top: r.top - parseFloat(s.outlineOffset) - parseFloat(s.outlineWidth), header: header.bottom, outline: s.outlineStyle};
+                }''')
+                assert result['outline'] != 'none' and result['top'] >= result['header'] - .5, (width, result)
+            page.close()
+
+    checks.run('표 스크롤과 Tab 초점', interactions)
+
+
 def run(browser, url, site, out):
     checks = Checks('5차')
 
@@ -189,5 +283,6 @@ def run(browser, url, site, out):
     checks.run('파일 줄 오른쪽 끝', download_alignment)
     checks.run('글자판 잉크 거리', glyph_ink)
     checks.run('가변 글꼴 사용법 배치', variable_guide)
+    download_details(browser, url, out, checks)
     checks.run('430 배너와 파일 표', mobile_banner)
     return checks

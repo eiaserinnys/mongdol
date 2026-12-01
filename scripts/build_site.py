@@ -265,7 +265,7 @@ def build(dist, out):
     index = out / 'index.html'
     html = index.read_text(encoding='utf-8')
     archive = dist / 'Mongdol-All.zip'
-    size = f', 약 {round(archive.stat().st_size / 1024 / 1024)} MB' if archive.is_file() else ''
+    size = f', 약 {round(archive.stat().st_size / 1024 / 1024)} MB' if archive.is_file() else ''
     figure = re.sub(r'^<\?xml.*?\?>', '', (ROOT / 'site/making.svg').read_text(encoding='utf-8')).strip()
     index.write_text(html.replace('<!-- ALL_ZIP_SIZE -->', size).replace('<!-- MAKING_FIGURE -->', figure), encoding='utf-8')
     fonts = out / 'fonts'
