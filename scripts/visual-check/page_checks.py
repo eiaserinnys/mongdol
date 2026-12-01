@@ -95,7 +95,7 @@ def run(browser, url, site):
         page = new_page(browser, viewport={'width': 1440, 'height': 900})
         page.goto(url, wait_until='networkidle')
         order = page.evaluate('''() => [...document.querySelectorAll('main > section')].map(el => el.id || el.className)''')
-        assert order[-3:] == ['glyphs', 'try', 'use'], order
+        assert order[-4:] == ['glyphs', 'try', 'making', 'use'], order
         assert page.locator('#try h2').inner_text() == '직접 살펴보기'
         text = page.locator('#try-text')
         assert text.evaluate('el => el.tagName') == 'TEXTAREA'

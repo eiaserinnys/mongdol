@@ -20,6 +20,10 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black')
 FONT_NAMES = {'MongdolVariable', *(f'Mongdol-{style}' for style in STYLES)}
 INTRO = ('몽돌은 굵기와 둥글기를 자유롭게 조절할 수 있는 폰트입니다.', '몽돌은 Pretendard를 기반으로 만들어졌습니다.')
+MAKING_URL = 'https://seosoyoung.eiaserinnys.me/posts/mongdol-rounded-font-making/'
+MAKING_LINES = ['몽돌은 Pretendard 한글에서 겹쳐 그려진 획 조각을 먼저 한 덩어리로 합친 다음, 모서리를 둥글게 깎아 만들었습니다.', '자세한 과정은 서소영의 서재에 적어 두었습니다.']
+NAV = [('#weights', '굵기'), ('#glyphs', '글자판'), ('#try', '써 보기'), ('#use', '받기')]
+COLOR_VALUE = re.compile(r'#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(')
 BANNER_SIZES = {'wide': ((2400, 800), (1200, 400)), 'mid': ((2000, 1000), (1000, 500)), 'narrow': ((1200, 900), (600, 450))}
 BANNERS = {
     f'banner-{kind}-{theme}-{width}.webp': (width, height)
@@ -283,3 +287,50 @@ def test_og_image(built):
         for column in range(4):
             cell = plain[height * row // 4:height * (row + 1) // 4, width * column // 4:width * (column + 1) // 4]
             assert 1 - cell.mean() >= .03, f'칸 ({row}, {column}) 잉크 {1 - cell.mean():.3f}'
+
+
+def plain(fragment):
+    return ' '.join(re.sub(r'<[^>]+>', '', fragment).split())
+
+
+def making_section(html):
+    sections = re.findall(r'<section\b[^>]*\bid="making"[^>]*>.*?</section>', html, re.S)
+    assert len(sections) == 1, f'section#making {len(sections)}개'
+    return sections[0]
+
+
+def test_making_section_place_and_copy(built):
+    out, _ = built
+    html = (out / 'index.html').read_text(encoding='utf-8')
+    section = making_section(html)
+    ids = re.findall(r'<section\b[^>]*\bid="([^"]+)"', html)
+    assert ids[-3:] == ['try', 'making', 'use'], ids
+    assert [plain(title) for title in re.findall(r'<h2>(.*?)</h2>', section, re.S)] == ['만든 방법']
+    assert [plain(line) for line in re.findall(r'<p>(.*?)</p>', section, re.S)] == MAKING_LINES
+    nav = re.search(r'<nav\b[^>]*>(.*?)</nav>', html, re.S)[1]
+    assert re.findall(r'<a href="([^"]+)">([^<]+)</a>', nav) == NAV
+
+
+def test_making_article_link(built):
+    out, _ = built
+    section = making_section((out / 'index.html').read_text(encoding='utf-8'))
+    links = re.findall(r'<a\b[^>]*\bhref="([^"]*)"[^>]*>(.*?)</a>', section, re.S)
+    assert [(href, plain(text)) for href, text in links] == [(MAKING_URL, '서소영의 서재')]
+
+
+def test_making_figure_is_inline(built):
+    out, _ = built
+    html = (out / 'index.html').read_text(encoding='utf-8')
+    figures = re.findall(r'<svg\b[^>]*>', making_section(html))
+    assert len(figures) == 1, f'svg {len(figures)}개'
+    assert 'role="img"' in figures[0] and re.search(r'aria-label="[^"]+"', figures[0]), figures[0]
+    assert '<!-- MAKING_FIGURE -->' not in html and '<?xml' not in html
+
+
+def test_making_figure_colors_come_from_tokens():
+    figure = (ROOT / 'site/making.svg').read_text(encoding='utf-8')
+    assert not COLOR_VALUE.findall(figure)
+    css = (ROOT / 'site/style.css').read_text(encoding='utf-8')
+    rules = [body for selector, body in re.findall(r'([^{}]+)\{([^{}]*)\}', css) if '.making-' in selector]
+    assert rules, '그림을 칠하는 규칙이 없음'
+    assert not [body for body in rules if COLOR_VALUE.search(body)], rules
