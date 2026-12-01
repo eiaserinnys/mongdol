@@ -98,7 +98,7 @@ def run(browser, url, out):
         for obsolete in ('MONGDOL TYPEFACE / 01', '01 / WEIGHT', '02 / GLYPHS', '03 / USE', '한 글꼴, 여러 표정.', '가늘게, 또렷하게.', '웹에 바로 불러오거나 파일을 받아 쓰세요.'):
             assert obsolete not in body, f'남은 문구: {obsolete}'
         assert 'CSS / VARIABLE' not in body
-        assert '뾰족하게' in body and '둥글게' in body and '글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀌어요.' in body
+        assert '뾰족하게' in body and '둥글게' in body and '글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀝니다.' in body
         assert page.locator('.header-link').count() == 0
         page.close()
 

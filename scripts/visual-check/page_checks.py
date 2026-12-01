@@ -101,7 +101,7 @@ def run(browser, url, site):
         assert text.evaluate('el => el.tagName') == 'TEXTAREA'
         assert (text.input_value(), text.get_attribute('placeholder'), text.get_attribute('maxlength')) == (START, PLACEHOLDER, '200')
         assert text.evaluate("el => el.nextElementSibling.matches('.font-status')"), '안내 줄이 글 칸 바로 아래가 아님'
-        assert page.locator('#font-hint').inner_text() == '눌러서 직접 써 보세요.'
+        assert page.locator('#font-hint').inner_text() == '위의 텍스트 창을 클릭해서 직접 원하는 문장을 써 보세요.'
         assert page.locator('#try .range-ends span').all_inner_texts() == ['뾰족하게', '둥글게', '가늘게', '굵게']
         settings = text.evaluate('el => getComputedStyle(el).fontVariationSettings')
         assert '"ROND" 100' in settings and '"wght" 650' in settings, settings
