@@ -9,6 +9,100 @@ ROUNDNESS = (0, 13, 25, 38, 50, 63, 75, 88, 100)
 STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black')
 
 
+def download_details(browser, url, out, checks):
+    for theme in ('light', 'dark'):
+        for width in (1440, 701, 360):
+            page = new_page(browser, viewport={'width': width, 'height': 900}, color_scheme=theme)
+            page.goto(url, wait_until='networkidle')
+            page.evaluate('document.fonts.ready')
+            metrics = page.evaluate('''() => {
+              const root = document.documentElement, heading = document.querySelector('.downloads h3').getBoundingClientRect();
+              const row = document.querySelector('.downloads > .download-row'), rowStyle = getComputedStyle(row);
+              const label = row.querySelector('span'), labelRect = label.getBoundingClientRect();
+              const name = document.createRange(); name.selectNode(label.firstChild);
+              const nameRect = name.getBoundingClientRect(), small = label.querySelector('small');
+              const smallRect = small.getBoundingClientRect(), smallRange = document.createRange();
+              smallRange.selectNodeContents(small);
+              const guide = document.querySelector('.variable-guide'), paragraphs = guide.querySelectorAll('p');
+              const first = paragraphs[0].getBoundingClientRect(), last = paragraphs[1].getBoundingClientRect();
+              const table = document.querySelector('.download-table-wrap').getBoundingClientRect();
+              const probe = document.createElement('span'); probe.style.color = 'var(--muted)';
+              document.body.append(probe); const muted = getComputedStyle(probe).color; probe.remove();
+              const rows = [...document.querySelectorAll('.download-row')].map(el => {
+                const rect = el.getBoundingClientRect(), text = el.querySelector('span').getBoundingClientRect();
+                const links = [...el.querySelectorAll('a')].map(a => a.getBoundingClientRect());
+                return {right: rect.right - links.at(-1).right, overlap: text.right - links[0].left};
+              });
+              const sizeText = document.querySelector('.download-row:last-child span').firstChild;
+              const match = sizeText.textContent.match(/\\d+.MB/);
+              const range = document.createRange();
+              if (match) { range.setStart(sizeText, match.index); range.setEnd(sizeText, match.index + match[0].length); }
+              return {
+                headingGap: labelRect.top - heading.bottom, labelGap: first.top - labelRect.bottom,
+                tableGap: table.top - last.bottom, border: parseFloat(rowStyle.borderBottomWidth),
+                smallSize: parseFloat(getComputedStyle(small).fontSize), tokenSize: parseFloat(getComputedStyle(root).getPropertyValue('--type-meta')),
+                smallColor: getComputedStyle(small).color, guideColors: [...paragraphs].map(p => getComputedStyle(p).color), muted,
+                smallLines: new Set([...smallRange.getClientRects()].map(r => Math.round(r.top))).size,
+                sameLine: smallRect.top < nameRect.bottom && smallRect.bottom > nameRect.top,
+                nextLine: smallRect.top >= nameRect.bottom, rows,
+                overflow: root.scrollWidth - innerWidth,
+                sizeSpace: match && match[0].charCodeAt(match[0].length - 3),
+                sizeLines: new Set([...range.getClientRects()].map(r => Math.round(r.top))).size,
+              };
+            }''')
+
+            def spacing():
+                assert 0 <= metrics['headingGap'] <= 24.5, metrics
+                assert 0 <= metrics['labelGap'] <= 12.5 and metrics['labelGap'] < metrics['headingGap'] and metrics['border'] == 0, metrics
+                assert metrics['tableGap'] >= metrics['headingGap'] + 8, metrics
+
+            def secondary():
+                assert metrics['smallSize'] == metrics['tokenSize'] == 13, metrics
+                assert metrics['smallColor'] == metrics['muted'] and all(color == metrics['muted'] for color in metrics['guideColors']), metrics
+                assert metrics['smallLines'] == 1 and (metrics['nextLine'] if width == 360 else metrics['sameLine']), metrics
+                assert metrics['overflow'] <= 0 and all(abs(row['right']) <= .5 and row['overlap'] <= 0 for row in metrics['rows']), metrics
+
+            def size():
+                assert metrics['sizeSpace'] == 160 and metrics['sizeLines'] == 1, metrics
+
+            checks.run(f'간격 {width} {theme}', spacing)
+            checks.run(f'보조 글 {width} {theme}', secondary)
+            checks.run(f'묶음 크기 {width} {theme}', size)
+            checks.notes.append(f"{width}px {theme}: 제목→받기 {metrics['headingGap']:.2f}px, 받기→사용법 {metrics['labelGap']:.2f}px, 사용법→표 {metrics['tableGap']:.2f}px")
+            page.locator('.header-bar').evaluate("el => el.style.position = 'static'")
+            page.locator('.downloads').screenshot(path=str(out / f'{width}-{theme}-downloads-section.png'))
+            page.locator('.code-panel').screenshot(path=str(out / f'{width}-{theme}-css-example.png'))
+            page.close()
+
+    def interactions():
+        for width in (701, 360):
+            page = new_page(browser, viewport={'width': width, 'height': 900})
+            page.goto(url, wait_until='networkidle')
+            wrapper = page.locator('.download-table-wrap')
+            heads = page.locator('.download-table thead th:first-child, .download-table tbody th:first-child')
+            start = heads.evaluate_all('els => els.map(el => el.getBoundingClientRect().left)')
+            for fraction in (.5, 1):
+                wrapper.evaluate('(el, fraction) => el.scrollLeft = (el.scrollWidth - el.clientWidth) * fraction', fraction)
+                assert wrapper.evaluate('el => el.scrollLeft > 0'), width
+                positions = heads.evaluate_all('els => els.map(el => el.getBoundingClientRect().left)')
+                assert all(abs(a - b) <= 1 for a, b in zip(start, positions)), (width, fraction, positions)
+            targets = [page.locator('#copy-css'), page.locator('.downloads > .download-row').first.locator('a').nth(0),
+                       page.locator('.downloads > .download-row').first.locator('a').nth(1), wrapper,
+                       page.locator('.download-table tbody td a').first]
+            targets[0].focus()
+            for target in targets[1:]:
+                page.keyboard.press('Tab')
+                assert target.evaluate('el => document.activeElement === el'), (width, target)
+                result = target.evaluate('''el => {
+                  const s = getComputedStyle(el), r = el.getBoundingClientRect(), header = document.querySelector('.header-bar').getBoundingClientRect();
+                  return {top: r.top - parseFloat(s.outlineOffset) - parseFloat(s.outlineWidth), header: header.bottom, outline: s.outlineStyle};
+                }''')
+                assert result['outline'] != 'none' and result['top'] >= result['header'] - .5, (width, result)
+            page.close()
+
+    checks.run('표 스크롤과 Tab 초점', interactions)
+
+
 def run(browser, url, site, out):
     checks = Checks('5차')
 
@@ -21,35 +115,21 @@ def run(browser, url, site, out):
             assert page.locator('#glyphs .section-head p').inner_text() == '글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀝니다.'
             table = page.get_by_role('table', name='굵기와 둥글기별 글꼴 파일')
             names = list(map(str, range(100, 1000, 100))) if width <= 700 else list(STYLES)
-            assert table.locator('thead th[scope="col"]').all_inner_texts() == ['둥글기', '가변', *names]
-            assert table.locator('tbody th[scope="row"]').all_inner_texts() == ['가변', *map(str, ROUNDNESS)]
+            assert table.locator('thead th[scope="col"]').all_inner_texts() == ['둥글기', *names]
+            assert table.locator('tbody th[scope="row"]').all_inner_texts() == list(map(str, ROUNDNESS))
             assert table.locator('th').evaluate_all('els => Math.min(...els.map(el => parseFloat(getComputedStyle(el).fontSize)))') >= 13
             links = table.locator('tbody td a')
-            assert links.count() == 100
+            assert links.count() == 81
             for index, link in enumerate(links.all()):
-                row, col = divmod(index, 10)
-                style = STYLES[col - 1] if col else None
-                if row == 0:
-                    rond = None
-                    filename = 'MongdolVariable.ttf' if col == 0 else f'MongdolVariable-W{col * 100}.ttf'
-                    label = 'Mongdol Variable TTF 받기' if col == 0 else f'Mongdol W{col * 100} Variable TTF 받기'
-                    sample = link.locator('.variable-sample')
-                    assert sample.get_attribute('class').split() == ['variable-sample', 'both' if col == 0 else 'round']
-                    assert link.locator('span').last.inner_text() == ('가변 TTF ↓' if col == 0 else 'TTF ↓')
-                    assert sample.inner_text() == '몽돌'
-                    if col:
-                        assert sample.evaluate('el => getComputedStyle(el).fontWeight') == str(col * 100), (width, col)
-                else:
-                    rond = ROUNDNESS[row - 1]
-                    family = f'Mongdol R{rond} Variable' if col == 0 else ('Mongdol' if rond == 100 else f'Mongdol R{rond}')
-                    filename = (f'MongdolVariable-R{rond}.ttf' if col == 0 else
-                                f'Mongdol-{style}.ttf' if rond == 100 else f'Mongdol-R{rond}-{style}.ttf')
-                    label = f'{family} TTF 받기' if col == 0 else f'{family} {style} TTF 받기'
-                    sample = link.locator('.variable-sample' if col == 0 else '.download-sample')
-                    assert sample.inner_text() == '몽돌'
-                    if col:
-                        assert sample.evaluate('el => getComputedStyle(el).fontWeight') == str(col * 100)
-                    assert sample.evaluate('el => getComputedStyle(el).fontVariationSettings') == f'"ROND" {rond}'
+                row, col = divmod(index, 9)
+                style, rond = STYLES[col], ROUNDNESS[row]
+                family = 'Mongdol' if rond == 100 else f'Mongdol R{rond}'
+                filename = f'Mongdol-{style}.ttf' if rond == 100 else f'Mongdol-R{rond}-{style}.ttf'
+                label = f'{family} {style} TTF 받기'
+                sample = link.locator('.download-sample')
+                assert sample.inner_text() == '몽돌'
+                assert sample.evaluate('el => getComputedStyle(el).fontWeight') == str((col + 1) * 100)
+                assert sample.evaluate('el => getComputedStyle(el).fontVariationSettings') == f'"ROND" {rond}'
                 assert link.get_attribute('href').endswith('/' + filename)
                 assert link.get_attribute('aria-label') == label
                 box = link.bounding_box()
@@ -78,15 +158,17 @@ def run(browser, url, site, out):
                 assert abs(head.bounding_box()['x'] - left) <= 1
             page.close()
 
-    def variable_row_geometry():
+    def table_geometry():
         for width in (360, 390, 430, 700, 701, 720, 768, 1024, 1440):
             page = new_page(browser, viewport={'width': width, 'height': 900})
             page.goto(url, wait_until='networkidle')
             rows = page.locator('.download-table tbody tr')
             heights = rows.evaluate_all('els => els.map(el => el.getBoundingClientRect().height)')
-            assert abs(heights[0] - heights[1]) <= 1, (width, heights[:2])
-            tops = rows.first.locator('.variable-sample').evaluate_all('els => els.map(el => el.getBoundingClientRect().top)')
-            assert len(tops) == 10 and max(tops) - min(tops) <= 1, (width, tops)
+            assert len(heights) == 9 and max(heights) - min(heights) <= 1, (width, heights)
+            tops = rows.first.locator('.download-sample').evaluate_all('els => els.map(el => el.getBoundingClientRect().top)')
+            assert len(tops) == 9 and max(tops) - min(tops) <= 1, (width, tops)
+            if width in (360, 1440):
+                checks.notes.append(f'{width}px 표 행 높이 {min(heights):.2f}~{max(heights):.2f}px, 견본 윗선 차이 {max(tops) - min(tops):.2f}px')
             lines = page.locator('.download-table tbody td a').evaluate_all('''els => els.map(el => [...el.children].map(child => {
               const range = document.createRange(); range.selectNodeContents(child);
               return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
@@ -116,19 +198,11 @@ def run(browser, url, site, out):
         for width in (360, 390, 430, 700, 768, 1024, 1440):
             page = new_page(browser, viewport={'width': width, 'height': 900}, reduced_motion='no-preference')
             page.goto(url, wait_until='networkidle')
-            samples = page.locator('.download-sample, .variable-sample')
+            samples = page.locator('.download-sample')
             sizes = samples.evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontSize))')
-            assert len(sizes) == 100 and (all(size == 20 for size in sizes) if width <= 700 else
+            assert len(sizes) == 81 and (all(size == 20 for size in sizes) if width <= 700 else
                                           all(size >= 28 for size in sizes) if width >= 1024 else True), (width, min(sizes), max(sizes))
             cells = page.locator('.download-table tbody td a')
-            before = cells.evaluate_all('els => els.map(el => {const r=el.getBoundingClientRect(); return [r.width,r.height]})')
-            page.locator('.variable-sample span').evaluate_all('els => els.forEach(el => el.getAnimations().forEach(a => {a.pause(); a.currentTime=1800}))')
-            weights = page.locator('.variable-sample:not(.round) span').evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontWeight))')
-            assert len(weights) == 20 and all(weight == 900 for weight in weights), (width, weights)
-            rounds = page.locator('.variable-sample:is(.round, .both) span').evaluate_all('els => els.map(el => getComputedStyle(el).fontVariationSettings)')
-            assert len(rounds) == 20 and all(value == '"ROND" 100' for value in rounds), (width, rounds)
-            fixed = page.locator('.variable-sample.round').evaluate_all('els => els.map(el => [...el.children].map(c => getComputedStyle(c).fontWeight))')
-            assert fixed == [[str(w), str(w)] for w in range(100, 1000, 100)], (width, fixed)
             values = cells.evaluate_all('''els => els.map(el => {
               const box = el.getBoundingClientRect();
               const fits = [...el.children].every(child => {
@@ -137,7 +211,7 @@ def run(browser, url, site, out):
               });
               return [box.width, box.height, fits];
             })''')
-            assert all(fits and abs(w - old[0]) <= 1 and abs(h - old[1]) <= 1 for (w, h, fits), old in zip(values, before)), (width, values)
+            assert all(fits for _, _, fits in values), (width, values)
             assert max(height for _, height, _ in values) <= 72, (width, '줄 높이', max(height for _, height, _ in values))
             page.close()
 
@@ -154,39 +228,25 @@ def run(browser, url, site, out):
             assert width != 360 or all(row['overlap'] <= 0 for row in rows), (width, rows)
             page.close()
 
-    def variable_animation():
-        page = new_page(browser, viewport={'width': 1440, 'height': 900}, reduced_motion='no-preference')
-        page.goto(url, wait_until='networkidle')
-        sample = page.locator('.variable-sample').first
-        cell = sample.locator('..')
-        first = sample.locator('span').first
-        start, box = float(first.evaluate('el => getComputedStyle(el).fontWeight')), cell.bounding_box()
-        page.wait_for_timeout(800)
-        end, next_box = float(first.evaluate('el => getComputedStyle(el).fontWeight')), cell.bounding_box()
-        assert 100 <= start <= 900 and 100 <= end <= 900 and abs(start - end) > 10, (start, end)
-        assert abs(box['width'] - next_box['width']) <= 1 and abs(box['height'] - next_box['height']) <= 1
-        weights = page.locator('.variable-sample:not(.round) span:first-child').evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontWeight))')
-        assert len(weights) == 10 and max(weights) - min(weights) <= 1, weights
-        round_first = page.locator('.variable-sample.round').nth(3).locator('span').first
-        rond_of = "el => parseFloat(getComputedStyle(el).fontVariationSettings.match(/[\\d.]+$/)[0])"
-        values = []
-        for time in (0, 1800, 3600):
-            round_first.evaluate('(el, time) => el.getAnimations().forEach(a => {a.pause(); a.currentTime = time})', time)
-            values.append(round_first.evaluate(rond_of))
-        assert values == [0, 100, 0], values
-        assert round_first.evaluate('el => getComputedStyle(el).fontWeight') == '400'
-        both = page.locator('.variable-sample.both span').first
-        assert both.evaluate("el => getComputedStyle(el).fontVariationSettings.includes('ROND')")
-        page.close()
-        page = new_page(browser, reduced_motion='reduce')
-        page.goto(url, wait_until='networkidle')
-        for sample in page.locator('.variable-sample:not(.round)').all():
-            assert [child.evaluate('el => getComputedStyle(el).fontWeight') for child in sample.locator('span').all()] == ['100', '900']
-        for sample in page.locator('.variable-sample:is(.round, .both)').all():
-            assert [child.evaluate('el => getComputedStyle(el).fontVariationSettings') for child in sample.locator('span').all()] == ['"ROND" 0', '"ROND" 100']
-        for index, sample in enumerate(page.locator('.variable-sample.round').all()):
-            assert [child.evaluate('el => getComputedStyle(el).fontWeight') for child in sample.locator('span').all()] == [str(index * 100 + 100)] * 2
-        page.close()
+    def variable_guide():
+        for width in (360, 1440):
+            page = new_page(browser, viewport={'width': width, 'height': 900}, color_scheme='light')
+            page.goto(url, wait_until='networkidle')
+            row = page.locator('.downloads > .download-row').first
+            guide = page.locator('.variable-guide')
+            table = page.locator('.download-table-wrap')
+            assert row.locator('a').count() == 2
+            assert 'font-weight' in guide.inner_text() and 'ROND' in guide.inner_text()
+            boxes = [item.bounding_box() for item in (row, guide, table)]
+            assert boxes[0]['y'] + boxes[0]['height'] <= boxes[1]['y']
+            assert boxes[1]['y'] + boxes[1]['height'] <= boxes[2]['y']
+            assert guide.evaluate('el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight')
+            assert row.evaluate("el => [...el.children].every(child => child.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1)")
+            page.locator('.header-bar').evaluate("el => el.style.position = 'static'")
+            page.locator('.downloads').screenshot(path=str(out / f'{width}-light-downloads-section.png'))
+            if width == 1440:
+                page.locator('.code-panel').screenshot(path=str(out / '1440-light-css-example.png'))
+            page.close()
 
     def glyph_ink():
         for width in (360, 768, 1024, 1440, 1920):
@@ -218,10 +278,11 @@ def run(browser, url, site, out):
             page.close()
 
     checks.run('문구와 파일 표', copy_and_table)
-    checks.run('가변 행 높이와 첫 열', variable_row_geometry)
+    checks.run('표 행 높이와 첫 열', table_geometry)
     checks.run('견본 크기와 칸', sample_size)
     checks.run('파일 줄 오른쪽 끝', download_alignment)
     checks.run('글자판 잉크 거리', glyph_ink)
-    checks.run('가변 굵기 애니메이션', variable_animation)
+    checks.run('가변 글꼴 사용법 배치', variable_guide)
+    download_details(browser, url, out, checks)
     checks.run('430 배너와 파일 표', mobile_banner)
     return checks
