@@ -107,3 +107,45 @@ def test_composite_is_rounded_or_repair_is_recorded(source, build):
         assert all(glyph_points(rounded, part) != glyph_points(sharp, part) for part in components)
     else:
         assert build.repairs[name]["deviation"] > 3
+
+
+def test_distribution_stamp_includes_variable_and_all_static_files(tmp_path):
+    from build_full import ROUNDNESS, stamped_distribution_files
+
+    instances = [(style, weight) for style, weight in zip(
+        ("Thin", "ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold", "ExtraBold", "Black"),
+        (45, 100, 200, 400, 500, 600, 700, 800, 930))]
+    files = {path.name for path in stamped_distribution_files(tmp_path, instances)}
+    expected = {f"MongdolVariable.{ext}" for ext in ("ttf", "woff2")}
+    expected |= {f"Mongdol-{style}.{ext}" for style, _ in instances for ext in ("ttf", "woff2")}
+    expected |= {f"Mongdol-R{rond}-{style}.ttf" for rond in ROUNDNESS[:-1] for style, _ in instances}
+    assert files == expected
+    assert len(files) == 92
+
+
+@pytest.mark.parametrize("corruption", ["missing", "hash"])
+def test_distribution_stamp_rejects_missing_or_changed_entry(tmp_path, monkeypatch, corruption):
+    import json
+    from contextlib import nullcontext
+    import check_full
+    from full_cache import code_hash
+
+    instances = [("Regular", 400)]
+    names = ["MongdolVariable.ttf", "MongdolVariable.woff2", "Mongdol-Regular.ttf", "Mongdol-Regular.woff2"]
+    names += [f"Mongdol-R{rond}-Regular.ttf" for rond in (0, 13, 25, 38, 50, 63, 75, 88)]
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    for name in names:
+        (dist / name).write_bytes(name.encode())
+    files = {name: code_hash([dist / name]) for name in names}
+    if corruption == "missing":
+        del files[names[-1]]
+    else:
+        files[names[-1]] = "wrong hash"
+    (tmp_path / "glyphs.json").write_text(json.dumps({"glyphs": {}}))
+    (tmp_path / "distribution.json").write_text(json.dumps({"files": files}))
+    monkeypatch.setattr(check_full, "source_workspace", lambda _: tmp_path)
+    monkeypatch.setattr(check_full, "TTFont", lambda _: nullcontext(None))
+    monkeypatch.setattr(check_full, "source_instances", lambda _: instances)
+    with pytest.raises(ValueError, match="Distribution files differ"):
+        check_full.check_distribution(dist, tmp_path / "check", tmp_path / "source.ttf")

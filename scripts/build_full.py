@@ -28,6 +28,11 @@ def distribution_files(out, instances):
             for ext in (".ttf", ".woff2")]
 
 
+def stamped_distribution_files(out, instances):
+    return distribution_files(out, instances) + [out / f"Mongdol-R{rond}-{style}.ttf"
+                                                  for rond in ROUNDNESS[:-1] for style, _ in instances]
+
+
 @dataclass
 class VariableBuild:
     path: Path
@@ -100,8 +105,7 @@ def build_distribution(source_path, out):
     directory = source_workspace(source_path)
     with TTFont(source_path) as source:
         instances = source_instances(source)
-    files = distribution_files(out, instances) + [out / f"Mongdol-R{rond}-{style}.ttf"
-                                                  for rond in ROUNDNESS[:-1] for style, _ in instances]
+    files = stamped_distribution_files(out, instances)
     stamp = directory / "distribution.json"
     revision = code_hash([Path(__file__), Path(__file__).with_name("full_masters.py"),
                           Path(__file__).with_name("full_metadata.py"), Path(__file__).with_name("full_overlaps.py"),

@@ -6,13 +6,14 @@ from pathlib import Path
 
 from fontTools.ttLib import TTFont
 
-from build_full import VARIABLE, elapsed
+from build_full import VARIABLE, elapsed, stamped_distribution_files
 from common import PRET_VF
 from full_cache import code_hash, source_workspace
 from full_contract import audit_names, inspect_files, inspect_statics, shaping_reports, source_instances
 from full_quality import (cohorts, hangul_apex_reports, hangul_seam_reports, inspect_outlines, interpolation_reports,
                           ks_hangul, measure_shape, stage_counts)
 from full_raster import seam_sheets, sharp_raster, specimens
+from seam_zoom import seam_zoom
 
 
 def write_report(out, source, data, results, seconds):
@@ -141,8 +142,8 @@ def check_distribution(dist, out, source_path, reference=None):
     glyphs = index["glyphs"]
     with TTFont(source_path) as source:
         instances = source_instances(source)
-        expected = stamp["files"]
-        if expected != {name: code_hash([dist / name]) for name in expected}:
+        files = stamped_distribution_files(dist, instances)
+        if stamp["files"] != {path.name: code_hash([path]) for path in files}:
             raise ValueError("Distribution files differ from the cached build. Rebuild with scripts/build_full.py.")
         groups = cohorts(source)
         glyph_ids = sorted({source.getGlyphID(name) for group in ("한글", "라틴 기본") for name in groups[group]})
@@ -174,9 +175,10 @@ def check_distribution(dist, out, source_path, reference=None):
         apex = hangul_apex_reports(dist, source)
         recovered = {chr(cp): glyphs[name]["replaced_stage"] for cp, name in sorted(cmap.items())
                      if 0xAC00 <= cp <= 0xD7A3 and glyphs[name].get("replaced_stage")}
-        seams = hangul_seam_reports(dist, directory, reference)
+        seams, before, after = hangul_seam_reports(dist, directory, reference)
         if reference:
             seam_sheets(dist, out, reference, recovered, seams["worse"])
+            seam_zoom(out / "seam-zoom.png", reference, dist / VARIABLE, recovered, before, after)
         seconds = stamp["seconds"]
         elapsed(seconds, "검사", start)
         results = dict(stages=stages, identity=identity, ots=ots, sizes=sizes, names=names, variation_tables=variation_tables,

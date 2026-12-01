@@ -231,7 +231,7 @@ def hangul_seam_reports(dist, directory, reference):
         seams = measure_seams(pool, originals, built, cmap, hangul)
         report = dict(count=sum(found.depth > NOTCH_DEPTH for found in seams.values()))
         if reference is None:
-            return report
+            return report, None, None
         previous, previous_cmap = rond_100_masters(reference, stack)
         changed = [ch for ch in hangul if any(
             glyph_points(built[w], cmap[ord(ch)]) != glyph_points(previous[w], previous_cmap[ord(ch)]) for w in WEIGHTS)]
@@ -243,4 +243,4 @@ def hangul_seam_reports(dist, directory, reference):
             worse[ch] = dict(before=old, after=new, notches=seams[ch].notches)
     report.update(changed=len(changed), reference_count=sum(found.depth > NOTCH_DEPTH for found in before.values()),
                   worse=worse)
-    return report
+    return report, before, seams

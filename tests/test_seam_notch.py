@@ -10,9 +10,10 @@ import pipe
 from common import PRET_VF
 from seam_notch import NOTCH_DEPTH, glyph_seams
 
-SMALLER_STAGE_CHAR = "넏"
+SMALLER_STAGE_CHAR = "곋"  # v1.000: 51.3 at 930; recovered from reduced, depths 0/0.1/0.2 at 45/400/930.
 OVERLAP_NOTCH_CHAR = "됪"
 NEW_NOTCH_TRAP_CHAR = "깗"
+REJECTED_CHAR = "넏"
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +23,7 @@ def outlines():
     directory = Path(pipe.rdir(run))
     with TTFont(PRET_VF) as font:
         cmap = font.getBestCmap()
-    chars = (SMALLER_STAGE_CHAR, OVERLAP_NOTCH_CHAR, NEW_NOTCH_TRAP_CHAR)
+    chars = (SMALLER_STAGE_CHAR, OVERLAP_NOTCH_CHAR, NEW_NOTCH_TRAP_CHAR, REJECTED_CHAR)
     items = [(ch, cmap[ord(ch)], "hangul") for ch in chars]
     (directory / "sel.json").write_text(json.dumps({"items": items, "skipped": []}, ensure_ascii=False))
     pipe.cmd_prep(run)
@@ -39,8 +40,10 @@ def seams_at(outlines, ch, weight):
 def test_fallback_glyph_returns_to_full_radius_without_a_seam_notch(outlines):
     result, _ = outlines[SMALLER_STAGE_CHAR]
     assert (result["stage"], result.get("visible_recovery")) == ("overlap", True)
-    seams = seams_at(outlines, SMALLER_STAGE_CHAR, 45)
-    assert not seams.notches[45], seams
+    assert result["replaced_stage"] == "reduced"
+    for weight in (45, 400, 930):
+        seams = seams_at(outlines, SMALLER_STAGE_CHAR, weight)
+        assert seams.depth <= NOTCH_DEPTH, seams
 
 
 def test_overlapped_glyph_loses_its_heavy_seam_notch(outlines):
@@ -52,4 +55,10 @@ def test_visible_corner_rounding_is_rejected_when_it_would_open_a_notch(outlines
     result, _ = outlines[NEW_NOTCH_TRAP_CHAR]
     seams = seams_at(outlines, NEW_NOTCH_TRAP_CHAR, 400)
     assert not seams.notches[400], seams
+    assert not result.get("visible_recovery")
+
+
+def test_recovery_is_rejected_when_heavy_weights_gain_notches(outlines):
+    result, _ = outlines[REJECTED_CHAR]
+    assert result["stage"] == "reduced"
     assert not result.get("visible_recovery")
