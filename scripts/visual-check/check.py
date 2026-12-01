@@ -210,7 +210,7 @@ def operations(out, suites, command):
 
     rows = [
         ('14 누른 뒤 초점', result('조작 조작 흐름', '머리 바 메뉴와 초점'), '다시 시도 뒤 글 칸에 초점이 돌아오고, 메뉴와 초점 이동 때 머리 바가 대상을 가리지 않는다. 서소영의 서재 링크는 같은 탭에서 글로 가는 보통 링크라 누른 뒤 초점을 옮기는 동작이 없다.'),
-        ('15 Tab과 Esc', result('조작 조작 흐름', '5차 문구와 파일 표', '머리 바 메뉴와 초점'), '굵기 슬라이더 다음 Tab이 서소영의 서재 링크로, 그다음 Tab이 복사 단추로 가고, 파일 표의 Tab은 다음 칸으로 가며 맨 위 가변 행의 첫 칸에서 둘째 칸으로도 간다. 글자판은 Enter와 Space, 터치로 켜고 끈다.'),
+        ('15 Tab과 Esc', result('조작 조작 흐름', '5차 문구와 파일 표', '머리 바 메뉴와 초점'), '굵기 슬라이더 다음 Tab이 서소영의 서재 링크로, 그다음 Tab이 복사 단추로 가고, 파일 표의 Tab은 빈 칸을 건너 W100에서 W200으로 간다. 글자판은 Enter와 Space, 터치로 켜고 끈다.'),
         ('16 최소 폭', result('새 200자', '새 9×9 표', '새 머리 한 줄', '만든 방법 자리와 세 칸', '머리 바 스크롤과 배경', '스크롤바 가로 넘침과 고정 머리', '5차 문구와 파일 표', '5차 견본 크기와 칸', '5차 파일 줄 오른쪽 끝', '5차 가변 굵기 애니메이션', '5차 가변 행 높이와 첫 열', '2차 1 단서와 상태 높이', '장면 장면 360 light', '장면 장면 360 dark'),
          '360px에서 파일 표만 가로로 밀리며 둥글기 머리는 남고, 견본과 파일 링크가 잘리거나 겹치지 않는다. 가변 행의 글은 모든 칸에서 한 줄이고 가변 행 높이와 견본 윗선이 0 행과 1px 이내로 같으며, 표가 밀리는 701~735px에서도 첫 열이 제자리에 남는다. 글 칸 아래 안내 줄은 420px 이하에서 두 줄 높이를 잡는다. 만든 방법 그림은 세 칸이 한 줄에 있고 칸마다 글자 높이가 80px 이상이다.'),
         ('17 오류', result('1차 1 안내 줄과 진행 막대', '2차 1 단서와 상태 높이', '장면 장면 1440 light'),
@@ -224,6 +224,9 @@ def operations(out, suites, command):
               '만든 방법 절의 대화상자, 시트, 팝오버, 메뉴, 줄 안 편집: 없음', '',
               '## 배너 측정', '']
     lines += [f'- {note}' for suite in suites if suite.label != '만든 방법' for note in suite.notes]
+    lines += ['', '## 가변 행 둥글기 화소 차이', '', '1440px 밝은 테마, 모션 켜짐. 3.6초 주기의 20%(둥근 상태)와 70%(각진 상태)에서 각 셀을 캡처해 RGB 화소가 다른 위치를 셌다.', '', '| 굵기 | 다른 화소 수 |', '| --- | ---: |']
+    lines += [f'| W{weight} | {count} |' for suite in suites for weight, count in getattr(suite, 'roundness_diffs', {}).items()]
+    lines += ['', '비교 캡처: `1440-light-roundness-comparison.png` (왼쪽 둥근 상태, 오른쪽 각진 상태)']
     lines += ['', '## 만든 방법 절', '']
     lines += [f'- {note}' for suite in suites if suite.label == '만든 방법' for note in suite.notes]
     lines += ['', f'증거 캡처: `1440-light-first.png`(1440 밝은 첫 화면), `360-dark.png`(360 어두운 전체), `{banner_checks.PAIR_SHOT}`(배너 이웃 쌍 근접), `1440-light-cell-hover-zoom.png`, `1440-dark-cell-hover-zoom.png`(표 칸 근접), ' + ', '.join(f'`{name}`' for name in og_checks.OG_SHOTS) + '(공유 미리보기 그림), `1440-light-making.png`와 `360-dark-making.png`(만든 방법 절, 두 테마와 네 폭), `360-light-making-link-focus.png`(링크 초점)',

@@ -158,7 +158,7 @@ def test_new_copy_and_download_cells(built):
     variable = re.findall(r'<span class="variable-sample" style="font-variation-settings:\'ROND\' (\d+)">', html)
     assert list(map(int, variable)) == [0, 13, 25, 38, 50, 63, 75, 88, 100]
     css = (out / 'style.css').read_text(encoding='utf-8')
-    assert '@keyframes variable-weight' in css and '@keyframes variable-roundness' in css
+    assert '@keyframes variable-weight' in css
 
 
 def test_variable_row_is_first(built):
@@ -168,13 +168,19 @@ def test_variable_row_is_first(built):
     body = html.split('<tbody>', 1)[1]
     rows = re.findall(r'<tr><th scope="row">(.*?)</th>(.*?)</tr>', body, re.S)
     assert [head for head, _ in rows] == ['가변', *map(str, (0, 13, 25, 38, 50, 63, 75, 88, 100))]
-    cells = re.findall(r'<td><a href="([^"]+)" aria-label="([^"]+)">(.*?)</a></td>', rows[0][1], re.S)
-    assert [href.removeprefix(prefix) for href, _, _ in cells] == ['MongdolVariable.ttf', *(f'MongdolVariable-W{w}.ttf' for w in range(100, 1000, 100))]
-    assert [label for _, label, _ in cells] == ['Mongdol Variable TTF 받기', *(f'Mongdol W{w} Variable TTF 받기' for w in range(100, 1000, 100))]
-    assert [inner.rsplit('<span>', 1)[1] for _, _, inner in cells] == ['가변 TTF ↓</span>', *['TTF ↓</span>'] * 9]
-    assert 'class="variable-sample both"' in cells[0][2]
-    for weight, (_, _, inner) in zip(range(100, 1000, 100), cells[1:]):
+    raw_cells = re.findall(r'<td([^>]*)>(.*?)</td>', rows[0][1], re.S)
+    assert len(raw_cells) == 10
+    assert raw_cells[0] == ('', '')
+    cells = [re.fullmatch(r'<a href="([^"]+)" aria-label="([^"]+)">(.*?)</a>', inner, re.S).groups() for _, inner in raw_cells[1:]]
+    assert [href.removeprefix(prefix) for href, _, _ in cells] == [f'MongdolVariable-W{w}.ttf' for w in range(100, 1000, 100)]
+    assert [label for _, label, _ in cells] == [f'Mongdol W{w} Variable TTF 받기' for w in range(100, 1000, 100)]
+    assert [inner.rsplit('<span>', 1)[1] for _, _, inner in cells] == ['TTF ↓</span>'] * 9
+    for weight, (_, _, inner) in zip(range(100, 1000, 100), cells):
         assert f'class="variable-sample round" style="font-weight:{weight}"' in inner
+    after_table = html.split('</table>', 1)[1]
+    assert '<div class="download-row"><span>MongdolVariable ' in after_table
+    variable_download = after_table.split('<div class="download-row">', 1)[1].split('</div>', 1)[0]
+    assert f'href="{prefix}MongdolVariable.ttf"' in variable_download
 
 
 def test_banner_foreground_values():
