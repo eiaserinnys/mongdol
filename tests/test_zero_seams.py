@@ -1,0 +1,195 @@
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+from fontTools.misc.fixedTools import floatToFixedToFloat
+from fontTools.ttLib import TTFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import pipe
+from common import PRET_VF, WEIGHTS
+from fill_shape import FillComparison
+from outline_checks import MASTER_LOCATIONS, MODEL, SHARP_WEIGHTS, normalized, outline_failures, outline_glyph
+from seam_notch import NOTCH_DEPTH
+
+CHARS = "꾸꾼뙸싊쫆쫈곬뷄돐췘쎏쓴셸턴꽔혤곋됪깗넏귢꽩츐"
+LOCATIONS = ((45, 100), (400, 100), (930, 100), (200, 100), (650, 100),
+             (45, 50), (200, 50), (400, 50), (650, 50), (930, 50))
+
+
+@pytest.fixture(scope="module")
+def results():
+    assert Path(PRET_VF).is_file()
+    run = "test-zero-seams"
+    directory = Path(pipe.rdir(run))
+    with TTFont(PRET_VF) as font:
+        cmap = font.getBestCmap()
+    items = [(ch, cmap[ord(ch)], "hangul") for ch in CHARS]
+    (directory / "sel.json").write_text(json.dumps({"items": items, "skipped": []}, ensure_ascii=False))
+    pipe.cmd_prep(run)
+    pipe._init(run)
+    return {ch: (pipe._one(item), {w: pipe.glyph_points(font, name)
+                                      for w, font in pipe._FONTS.items()})
+            for item in items for ch, name, _ in [item]}
+
+
+def instance(out, weight, rond):
+    glyphs = [outline_glyph(out[loc]) for loc in MASTER_LOCATIONS]
+    arrays = [np.asarray(g.coordinates) for g in glyphs]
+    location = {k: floatToFixedToFloat(v, 14) for k, v in normalized(weight, rond).items()}
+    coords = sum(s * p for s, p in zip(MODEL.getMasterScalars(location), arrays) if s)
+    flags = [flag & 1 for flag in glyphs[0].flags]
+    result, start = [], 0
+    for end in glyphs[0].endPtsOfContours:
+        result.append([[float(x), float(y), int(on)]
+                       for (x, y), on in zip(coords[start:end + 1], flags[start:end + 1])])
+        start = end + 1
+    return result
+
+
+def source_at(source, weight):
+    if weight in source:
+        return source[weight]
+    low, high = (45, 400) if weight < 400 else (400, 930)
+    t = floatToFixedToFloat((weight - low) / (high - low), 14)
+    return [[[x + (u - x) * t, y + (v - y) * t, on] for (x, y, on), (u, v, _) in zip(a, b)]
+            for a, b in zip(source[low], source[high])]
+
+
+def baseline(result, source):
+    from merge_fn import merge_glyph
+    from round_safety import first_pass
+
+    name = result["gn"]
+    advances = {w: font["hmtx"][name][0] for w, font in pipe._FONTS.items()}
+    upem = pipe._FONTS[400]["head"].unitsPerEm
+    matches = pipe._SHARP_RASTER.glyph_check(name, advances, upem, SHARP_WEIGHTS)
+    return first_pass(source, lambda: merge_glyph(result["ch"], name, source, preserve_turns=False),
+                      pipe.CFG, upem, False, matches)
+
+
+def check_output(result, source):
+    name = result["gn"]
+    advances = {w: font["hmtx"][name][0] for w, font in pipe._FONTS.items()}
+    upem = pipe._FONTS[400]["head"].unitsPerEm
+    sharp_matches = pipe._SHARP_RASTER.glyph_check(name, advances, upem, SHARP_WEIGHTS)
+    comparisons = {w: FillComparison(source[w], w) for w in WEIGHTS}
+    failures = outline_failures(source, result["out"], result["records"], upem, False, sharp_matches,
+                                result["stage"] != "merged", comparisons, [])
+    assert not failures, (result["ch"], failures)
+    assert result["stage"] in ("merged", "overlap"), (result["ch"], result["stage"])
+    from seam_notch import SeamComparison
+
+    for weight, rond in LOCATIONS:
+        measured = SeamComparison(source_at(source, weight)).measure(instance(result["out"], weight, rond),
+                                                                      quantize=weight in WEIGHTS)
+        assert not measured[0], (result["ch"], weight, rond, measured[0])
+
+
+@pytest.mark.parametrize("ch", list("꾸꾼뙸싊쫆쫈"))
+def test_strict_local_restoration(results, ch):
+    check_output(*results[ch])
+
+
+@pytest.mark.parametrize("ch", list("곬뷄돐췘쎏쓴셸턴꽔혤"))
+def test_combined_seams_and_intermediate_weights(results, ch):
+    check_output(*results[ch])
+
+
+@pytest.mark.parametrize("ch", list("곋됪깗넏"))
+def test_prior_regressions_stay_safe(results, ch):
+    check_output(*results[ch])
+
+
+def test_deterministic_output(results):
+    first, _ = results["꾸"]
+    second = pipe._one((first["ch"], first["gn"], first["kind"]))
+    def digest(result):
+        points = [(loc, result["out"][loc]) for loc in MASTER_LOCATIONS]
+        return hashlib.sha256(json.dumps(points, ensure_ascii=False).encode()).hexdigest()
+    assert digest(first) == digest(second)
+
+
+def test_metadata_version_1001():
+    from full_metadata import name_variable
+    from copy import deepcopy
+
+    with TTFont(PRET_VF) as source:
+        font = deepcopy(source)
+        name_variable(font, source)
+        assert font["name"].getDebugName(3).startswith("1.001;MGDL;")
+        assert font["name"].getDebugName(5) == "Version 1.001"
+        assert abs(font["head"].fontRevision - 1.001) <= 1e-4
+
+
+def test_false_boolean_region_and_pinch(results):
+    from seam_notch import SeamComparison
+
+    for ch, weight, expected in (("귢", 930, False), ("꽩", 45, False)):
+        result, source = results[ch]
+        notches, _ = SeamComparison(source[weight]).measure(result["out"][weight, 100])
+        assert bool(notches) == expected, (ch, notches)
+    result, source = results["꽩"]
+    base = baseline(result, source)
+    notches, _ = SeamComparison(source[45]).measure(base[0][45, 100])
+    assert notches and max(depth for depth, _ in notches) > NOTCH_DEPTH
+
+
+def test_natural_point_separation_is_reported(results):
+    from seam_notch import SeamComparison
+
+    result, source = results["츐"]
+    base = baseline(result, source)
+    comparison = SeamComparison(source[400])
+    notches, _ = comparison.measure(base[0][400, 100])
+    assert not notches
+    assert comparison.natural_separations(base[0][400, 100])
+
+
+def test_positive_width_neck_is_not_a_natural_separation():
+    from seam_notch import SeamComparison
+
+    source = [[[0, 0, 1], [0, 40, 1], [40, 40, 1], [40, 30, 1], [60, 30, 1],
+               [60, 40, 1], [100, 40, 1], [100, 0, 1], [60, 0, 1], [60, 10, 1],
+               [40, 10, 1], [40, 0, 1]]]
+    result = [[[0, 0, 1], [0, 40, 1], [40, 40, 1], [40, 0, 1]],
+              [[60, 0, 1], [60, 40, 1], [100, 40, 1], [100, 0, 1]]]
+    comparison = SeamComparison(source)
+    notches, _ = comparison.measure(result, quantize=False)
+    assert notches
+    assert not comparison.natural_separations(result)
+
+
+def test_heavy_corner_quality_does_not_regress(results):
+    from sample_check import corner_metrics
+
+    for ch in "혤셸꾸꾼뙸싊":
+        result, source = results[ch]
+        base = baseline(result, source)
+        name = result["gn"]
+        before = corner_metrics({name: {"records": base[1]}}, [name], 930)
+        after = corner_metrics({name: result}, [name], 930)
+        assert not (name in after[0] and name not in before[0]), (ch, before, after)
+        assert after[2] >= before[2], (ch, before, after)
+
+
+def test_unsafe_visible_recovery_remains_rejected(results):
+    result, source = results["넏"]
+    base = baseline(result, source)
+    assert base[2] == "reduced"
+    assert not base[4].get("visible_recovery")
+    check_output(result, source)
+
+
+@pytest.mark.parametrize("depth, expected", [(5.99, False), (6.0, False), (6.01, True), (7.0, True)])
+def test_depth_threshold_before_display_rounding(depth, expected):
+    from seam_notch import SeamComparison
+
+    source = [[[0, 0, 1], [0, 200, 1], [200, 200, 1], [200, 0, 1]]]
+    result = [[[0, 0, 1], [0, 200, 1], [80, 200, 1], [80, 200 - depth, 1],
+               [120, 200 - depth, 1], [120, 200, 1], [200, 200, 1], [200, 0, 1]]]
+    notches, _ = SeamComparison(source).measure(result, quantize=False)
+    assert bool(notches) == expected, notches

@@ -51,7 +51,7 @@ def write_style_names(font, style, suffix, ps_family):
         legacy = style in ("Regular", "Bold")
         legacy_family = family if legacy else f"{family} {style}"
         full = family if style == "Regular" else f"{family} {style}"
-        values = {1: legacy_family, 2: style if legacy else "Regular", 3: f"1.000;MGDL;{ps_name}",
+        values = {1: legacy_family, 2: style if legacy else "Regular", 3: f"1.001;MGDL;{ps_name}",
                   4: full, 6: ps_name, 16: family, 17: style, 25: ps_family}
         for name_id, value in values.items():
             names.setName(value, name_id, platform, encoding, language)
@@ -73,7 +73,7 @@ def name_variable(font, source):
     for platform, encoding, language, _ in FAMILY_NAMES:
         desc = ("Pretendard를 바탕으로 모서리를 둥글린 글꼴" if language == 0x0412
                 else "A rounded modification of Pretendard.")
-        for name_id, value in {5: "Version 1.000", 8: "Mongdol contributors", 10: desc,
+        for name_id, value in {5: "Version 1.001", 8: "Mongdol contributors", 10: desc,
                                11: "https://github.com/eiaserinnys/mongdol",
                                13: OFL_TEXT, 14: OFL_URL}.items():
             names.setName(value, name_id, platform, encoding, language)
@@ -81,7 +81,7 @@ def name_variable(font, source):
         if name.nameID >= 256 and "pretendard" in name.toUnicode().casefold():
             names.removeNames(nameID=name.nameID)
     set_style_names(font, "Regular")
-    font["head"].fontRevision = 1.0
+    font["head"].fontRevision = 1.001
     font["OS/2"].achVendID = "MGDL"
     instances = source_instances(source)
     font["fvar"].instances = []

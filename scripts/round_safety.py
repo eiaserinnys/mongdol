@@ -38,6 +38,10 @@ def keep_sharp(rounded, records, indices):
 
 
 def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
+    return first_pass(source, merge, cfg, upem, preserve_turns, sharp_matches)
+
+
+def first_pass(source, merge, cfg, upem, preserve_turns, sharp_matches):
     from rounding import round_glyph
 
     history = {}

@@ -71,6 +71,30 @@ def test_mongdol_names(source, build):
                 if v.AxisIndex == index} == {0: "Sharp", 50: "Soft", 100: "Round"}
 
 
+@pytest.mark.parametrize("field", ["revision", "unique_name", "version_name"])
+def test_version_audit_accepts_1001_and_rejects_1000(source, build, tmp_path, monkeypatch, field):
+    import full_contract
+
+    target = tmp_path / "MongdolVariable.ttf"
+    target.write_bytes(build.path.read_bytes())
+    monkeypatch.setattr(full_contract, "distribution_files", lambda *_: [target])
+    with TTFont(source) as original:
+        instances = full_contract.source_instances(original)
+        errors, _ = full_contract.audit_names(tmp_path, original, instances)
+        assert not [error for error in errors if error[1] == "버전 및 공급자"], errors
+        with TTFont(target) as font:
+            if field == "revision":
+                font["head"].fontRevision = 1.0
+            else:
+                name_id = 3 if field == "unique_name" else 5
+                name = next(row for row in font["name"].names if row.nameID == name_id)
+                font["name"].setName(name.toUnicode().replace("1.001", "1.000"), name_id,
+                                     name.platformID, name.platEncID, name.langID)
+            font.save(target)
+        errors, _ = full_contract.audit_names(tmp_path, original, instances)
+        assert any(error[1] == "버전 및 공급자" for error in errors), errors
+
+
 def test_rounding_code_change_invalidates_saved_glyph(source):
     from full_cache import GlyphCache, code_hash
     with TTFont(source) as font:
