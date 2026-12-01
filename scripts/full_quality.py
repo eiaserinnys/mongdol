@@ -19,6 +19,7 @@ from measure_helpers import sarea, self_intersects
 from outline_checks import MASTER_LOCATIONS, MIDPOINTS
 from pipe import glyph_points
 from sample_check import corner_metrics, stroke_metrics
+from seam_notch import NOTCH_DEPTH, glyph_seams
 
 GEOMETRY_LOCS = tuple(dict.fromkeys([*MASTER_LOCATIONS, *MIDPOINTS]))
 STAGES = ("merged", "overlap", "reduced", "corners", "reduced corners", "original", "empty", "composite")
@@ -199,3 +200,47 @@ def hangul_apex_reports(dist, source):
                         reports.setdefault(ch, {})[w] = hits
             print(f"합친 한글 윤곽 검사 wght {w}", flush=True)
     return reports
+
+
+def rond_100_masters(path, stack):
+    with TTFont(path) as variable:
+        return {w: stack.enter_context(static_instance(variable, w, 100)) for w in WEIGHTS}, variable.getBestCmap()
+
+
+def seam_job(job):
+    ch, sources, results = job
+    return ch, glyph_seams(sources, results)
+
+
+def measure_seams(pool, originals, fonts, cmap, chars):
+    jobs = ((ch, {w: glyph_points(originals[w], cmap[ord(ch)]) for w in WEIGHTS},
+             {w: glyph_points(fonts[w], cmap[ord(ch)]) for w in WEIGHTS}) for ch in chars)
+    seams = {}
+    for i, (ch, found) in enumerate(pool.imap(seam_job, jobs, chunksize=16), 1):
+        seams[ch] = found
+        if i % 2000 == 0 or i == len(chars):
+            print(f"이음매 홈 검사 {i}/{len(chars)}", flush=True)
+    return seams
+
+
+def hangul_seam_reports(dist, directory, reference):
+    hangul = [chr(cp) for cp in range(0xAC00, 0xD7A4)]
+    with ExitStack() as stack, get_context("spawn").Pool(2) as pool:
+        originals = {w: stack.enter_context(TTFont(directory / f"pret-{w}.ttf")) for w in WEIGHTS}
+        built, cmap = rond_100_masters(dist / VARIABLE, stack)
+        seams = measure_seams(pool, originals, built, cmap, hangul)
+        report = dict(count=sum(found.depth > NOTCH_DEPTH for found in seams.values()))
+        if reference is None:
+            return report, None, None
+        previous, previous_cmap = rond_100_masters(reference, stack)
+        changed = [ch for ch in hangul if any(
+            glyph_points(built[w], cmap[ord(ch)]) != glyph_points(previous[w], previous_cmap[ord(ch)]) for w in WEIGHTS)]
+        before = dict(seams, **measure_seams(pool, originals, previous, previous_cmap, changed))
+    worse = {}
+    for ch in changed:
+        old, new = before[ch].depth, seams[ch].depth
+        if new > NOTCH_DEPTH and (old <= NOTCH_DEPTH or new - old > NOTCH_DEPTH):
+            worse[ch] = dict(before=old, after=new, notches=seams[ch].notches)
+    report.update(changed=len(changed), reference_count=sum(found.depth > NOTCH_DEPTH for found in before.values()),
+                  worse=worse)
+    return report, before, seams

@@ -2,6 +2,7 @@ from ctypes import string_at
 
 import freetype
 import numpy as np
+from fontTools.ttLib import TTFont
 from PIL import Image, ImageDraw, ImageFont
 
 from build_full import VARIABLE
@@ -167,3 +168,54 @@ def specimens(dist, out, instances, fallback, ks):
         (f"{style} {weight:g}", MIXED, sample_font(dist / f"Mongdol-{style}.ttf", 32))
         for style, weight in instances
     ])
+
+
+def spread(items, count):
+    return items if len(items) <= count else [items[i * len(items) // count] for i in range(count)]
+
+
+def seam_sheet(path, title, reference, variable, cells):
+    """Reference and new glyph side by side per weight. cells: (char, heading, {weight: [(x, y) marks]})."""
+    px, tile_width, tile_height, header, columns, pad = 150, 170, 190, 34, 2, 20
+    weights = (930, 400, 45)
+    cell_width, cell_height = tile_width * 2 * len(weights) + pad, header + tile_height
+    rows = max(1, (len(cells) + columns - 1) // columns)
+    image = Image.new("RGB", (cell_width * columns + pad, 70 + cell_height * rows), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((pad, 15), title, fill="black", font=sample_font(PRET_VF, 28))
+    if not cells:
+        draw.text((pad, 90), "없음", fill="black", font=sample_font(PRET_VF, 48))
+    labels, headings = sample_font(PRET_VF, 15), sample_font(PRET_VF, 22)
+    fonts = {(w, label): sample_font(font_path, px, [w, 100])
+             for w in weights for label, font_path in (("기준", reference), ("새", variable))}
+    with TTFont(variable) as font:
+        scale = px / font["head"].unitsPerEm
+    for i, (ch, heading, marks) in enumerate(cells):
+        row, column = divmod(i, columns)
+        left, top = pad + column * cell_width, 70 + row * cell_height
+        draw.line((left, top, left + cell_width - pad, top), fill=(170, 170, 170))
+        draw.text((left, top + 6), f"{ch}  {heading}", fill="black", font=headings)
+        for j, (w, label) in enumerate(fonts):
+            x, y = left + j * tile_width, top + header
+            glyph_font = fonts[w, label]
+            origin, baseline = x + (tile_width - glyph_font.getlength(ch)) / 2, y + 152
+            draw.text((x + 4, y), f"{label} {w}", fill=(100, 100, 100), font=labels)
+            draw.text((origin, baseline), ch, fill="black", font=glyph_font, anchor="ls")
+            for mark_x, mark_y in marks.get(w, ()) if label == "새" else ():
+                center_x, center_y = origin + mark_x * scale, baseline - mark_y * scale
+                draw.ellipse((center_x - 13, center_y - 13, center_x + 13, center_y + 13), outline=(220, 0, 0), width=3)
+    image.save(path)
+
+
+def seam_sheets(dist, out, reference, recovered, worse):
+    """recovered: {char: replaced_stage} of Hangul rounded on union corners only."""
+    restored = [ch for ch, stage in recovered.items() if stage != "overlap"]
+    chosen = spread(restored, 60)
+    chosen += spread([ch for ch, stage in recovered.items() if stage == "overlap"], 60 - len(chosen))
+    seam_sheet(out / "seam-fix.png", f"합집합 모서리만 깎아 채택한 한글 {len(recovered)}자 가운데 {len(chosen)}자 (ROND 100)",
+               reference, dist / VARIABLE, [(ch, f"replaced_stage: {recovered[ch]}", {}) for ch in chosen])
+    seam_sheet(out / "seam-new.png", f"홈이 새로 생기거나 6단위 넘게 깊어진 한글 {len(worse)}자 (ROND 100, 빨간 원이 홈)",
+               reference, dist / VARIABLE,
+               [(ch, f"홈 {row['before']} → {row['after']}" + (f" · replaced_stage: {recovered[ch]}" if ch in recovered else ""),
+                 {w: [point for _, point in notches] for w, notches in row["notches"].items()})
+                for ch, row in worse.items()])
