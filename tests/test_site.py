@@ -136,6 +136,7 @@ def test_all_release_downloads(built):
     expected = {f'Mongdol-{style}.ttf' if rond == 100 else f'Mongdol-R{rond}-{style}.ttf'
                 for style in STYLES for rond in (0, 13, 25, 38, 50, 63, 75, 88, 100)}
     expected |= {f'MongdolVariable-R{rond}.ttf' for rond in (0, 13, 25, 38, 50, 63, 75, 88, 100)}
+    expected |= {f'MongdolVariable-W{weight}.ttf' for weight in range(100, 1000, 100)}
     expected |= {'MongdolVariable.ttf', 'MongdolVariable.woff2', 'Mongdol.zip', 'Mongdol-All.zip'}
     assert set(downloads) == expected
     assert all((DIST / name).is_file() for name in expected - {'Mongdol.zip'})
@@ -146,12 +147,34 @@ def test_new_copy_and_download_cells(built):
     html = (out / 'index.html').read_text(encoding='utf-8')
     assert '아홉 가지 굵기와 둥글기' in html
     assert '몽돌은 굵기뿐만 아니라 모서리의 둥근 정도도 자유롭게 조절할 수 있는 폰트입니다.' in html
-    assert '글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀌어요.' in html
+    assert '글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀝니다.' in html
+    assert '글자를 누르면 둥근 글자는 각지게, 각진 글자는 둥글게 바뀌어요.' not in html
+    assert '<p>아래 CSS를 사용해서 몽돌을 손쉽게 사용하실 수 있습니다.</p>' in html
+    assert '<span id="font-hint">위의 텍스트 창을 클릭해서 직접 원하는 문장을 써 보세요.</span>' in html
+    assert '눌러서 직접 써 보세요' not in html
+    assert '가변 글꼴 열아홉 개와 고정 81가지 모두' in html
     cells = re.findall(r'<span class="download-sample" style="font-weight:(\d+);font-variation-settings:\'ROND\' (\d+)">몽돌</span>', html)
     assert [(int(w), int(r)) for w, r in cells] == [(w, r) for r in (0, 13, 25, 38, 50, 63, 75, 88, 100) for w in range(100, 1000, 100)]
     variable = re.findall(r'<span class="variable-sample" style="font-variation-settings:\'ROND\' (\d+)">', html)
     assert list(map(int, variable)) == [0, 13, 25, 38, 50, 63, 75, 88, 100]
-    assert '@keyframes variable-weight' in (out / 'style.css').read_text(encoding='utf-8')
+    css = (out / 'style.css').read_text(encoding='utf-8')
+    assert '@keyframes variable-weight' in css and '@keyframes variable-roundness' in css
+
+
+def test_variable_row_is_first(built):
+    out, _ = built
+    html = (out / 'index.html').read_text(encoding='utf-8')
+    prefix = 'https://github.com/eiaserinnys/mongdol/releases/latest/download/'
+    body = html.split('<tbody>', 1)[1]
+    rows = re.findall(r'<tr><th scope="row">(.*?)</th>(.*?)</tr>', body, re.S)
+    assert [head for head, _ in rows] == ['가변', *map(str, (0, 13, 25, 38, 50, 63, 75, 88, 100))]
+    cells = re.findall(r'<td><a href="([^"]+)" aria-label="([^"]+)">(.*?)</a></td>', rows[0][1], re.S)
+    assert [href.removeprefix(prefix) for href, _, _ in cells] == ['MongdolVariable.ttf', *(f'MongdolVariable-W{w}.ttf' for w in range(100, 1000, 100))]
+    assert [label for _, label, _ in cells] == ['Mongdol Variable TTF 받기', *(f'Mongdol W{w} Variable TTF 받기' for w in range(100, 1000, 100))]
+    assert [inner.rsplit('<span>', 1)[1] for _, _, inner in cells] == ['가변 TTF ↓</span>', *['TTF ↓</span>'] * 9]
+    assert 'class="variable-sample both"' in cells[0][2]
+    for weight, (_, _, inner) in zip(range(100, 1000, 100), cells[1:]):
+        assert f'class="variable-sample round" style="font-weight:{weight}"' in inner
 
 
 def test_banner_foreground_values():
