@@ -26,20 +26,20 @@ def run(browser, url, site, out):
             assert table.locator('tbody th[scope="row"]').all_inner_texts() == ['가변', *map(str, ROUNDNESS)]
             assert table.locator('th').evaluate_all('els => Math.min(...els.map(el => parseFloat(getComputedStyle(el).fontSize)))') >= 13
             links = table.locator('tbody td a')
-            assert table.locator('tbody tr').first.locator('td').first.evaluate('el => !el.attributes.length && !el.childNodes.length')
-            assert links.count() == 99
+            assert links.count() == 100
             for index, link in enumerate(links.all()):
-                row, col = divmod(index + 1, 10)
+                row, col = divmod(index, 10)
                 style = STYLES[col - 1] if col else None
                 if row == 0:
                     rond = None
-                    filename = f'MongdolVariable-W{col * 100}.ttf'
-                    label = f'Mongdol W{col * 100} Variable TTF 받기'
+                    filename = 'MongdolVariable.ttf' if col == 0 else f'MongdolVariable-W{col * 100}.ttf'
+                    label = 'Mongdol Variable TTF 받기' if col == 0 else f'Mongdol W{col * 100} Variable TTF 받기'
                     sample = link.locator('.variable-sample')
-                    assert sample.get_attribute('class').split() == ['variable-sample', 'round']
-                    assert link.locator('span').last.inner_text() == 'TTF ↓'
+                    assert sample.get_attribute('class').split() == ['variable-sample', 'both' if col == 0 else 'round']
+                    assert link.locator('span').last.inner_text() == ('가변 TTF ↓' if col == 0 else 'TTF ↓')
                     assert sample.inner_text() == '몽돌'
-                    assert sample.evaluate('el => getComputedStyle(el).fontWeight') == str(col * 100), (width, col)
+                    if col:
+                        assert sample.evaluate('el => getComputedStyle(el).fontWeight') == str(col * 100), (width, col)
                 else:
                     rond = ROUNDNESS[row - 1]
                     family = f'Mongdol R{rond} Variable' if col == 0 else ('Mongdol' if rond == 100 else f'Mongdol R{rond}')
@@ -87,7 +87,7 @@ def run(browser, url, site, out):
             heights = rows.evaluate_all('els => els.map(el => el.getBoundingClientRect().height)')
             assert abs(heights[0] - heights[1]) <= 1, (width, heights[:2])
             tops = rows.first.locator('.variable-sample').evaluate_all('els => els.map(el => el.getBoundingClientRect().top)')
-            assert len(tops) == 9 and max(tops) - min(tops) <= 1, (width, tops)
+            assert len(tops) == 10 and max(tops) - min(tops) <= 1, (width, tops)
             next_top = rows.nth(1).locator('.download-sample').first.bounding_box()['y']
             sample_offsets = (tops[0] - rows.first.bounding_box()['y'], next_top - rows.nth(1).bounding_box()['y'])
             assert abs(sample_offsets[0] - sample_offsets[1]) <= 1, (width, sample_offsets)
@@ -124,15 +124,15 @@ def run(browser, url, site, out):
             page.goto(url, wait_until='networkidle')
             samples = page.locator('.download-sample, .variable-sample')
             sizes = samples.evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontSize))')
-            assert len(sizes) == 99 and (all(size == 20 for size in sizes) if width <= 700 else
+            assert len(sizes) == 100 and (all(size == 20 for size in sizes) if width <= 700 else
                                           all(size >= 28 for size in sizes) if width >= 1024 else True), (width, min(sizes), max(sizes))
             cells = page.locator('.download-table tbody td a')
             before = cells.evaluate_all('els => els.map(el => {const r=el.getBoundingClientRect(); return [r.width,r.height]})')
             page.locator('.variable-sample span').evaluate_all('els => els.forEach(el => el.getAnimations().forEach(a => {a.pause(); a.currentTime=1800}))')
             weights = page.locator('.variable-sample:not(.round) span').evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontWeight))')
-            assert len(weights) == 18 and all(weight == 900 for weight in weights), (width, weights)
-            rounds = page.locator('.variable-sample.round span').evaluate_all('els => els.map(el => getComputedStyle(el).fontVariationSettings)')
-            assert len(rounds) == 18 and all(value == '"ROND" 0' for value in rounds), (width, rounds)
+            assert len(weights) == 20 and all(weight == 900 for weight in weights), (width, weights)
+            rounds = page.locator('.variable-sample:is(.round, .both) span').evaluate_all('els => els.map(el => getComputedStyle(el).fontVariationSettings)')
+            assert len(rounds) == 20 and all(value == '"ROND" 0' for value in rounds), (width, rounds)
             fixed = page.locator('.variable-sample.round').evaluate_all('els => els.map(el => [...el.children].map(c => getComputedStyle(c).fontWeight))')
             assert fixed == [[str(w), str(w)] for w in range(100, 1000, 100)], (width, fixed)
             values = cells.evaluate_all('''els => els.map(el => {
@@ -163,7 +163,7 @@ def run(browser, url, site, out):
     def variable_animation():
         page = new_page(browser, viewport={'width': 1440, 'height': 900}, reduced_motion='no-preference')
         page.goto(url, wait_until='networkidle')
-        sample = page.locator('.variable-sample:not(.round)').first
+        sample = page.locator('.variable-sample').first
         cell = sample.locator('..')
         first = sample.locator('span').first
         start, box = float(first.evaluate('el => getComputedStyle(el).fontWeight')), cell.bounding_box()
@@ -172,7 +172,7 @@ def run(browser, url, site, out):
         assert 100 <= start <= 900 and 100 <= end <= 900 and abs(start - end) > 10, (start, end)
         assert abs(box['width'] - next_box['width']) <= 1 and abs(box['height'] - next_box['height']) <= 1
         weights = page.locator('.variable-sample:not(.round) span:first-child').evaluate_all('els => els.map(el => parseFloat(getComputedStyle(el).fontWeight))')
-        assert len(weights) == 9 and max(weights) - min(weights) <= 1, weights
+        assert len(weights) == 10 and max(weights) - min(weights) <= 1, weights
         round_first = page.locator('.variable-sample.round').nth(3).locator('span').first
         rond_of = "el => parseFloat(getComputedStyle(el).fontVariationSettings.match(/[\\d.]+$/)[0])"
         values = []
@@ -181,12 +181,17 @@ def run(browser, url, site, out):
             values.append(round_first.evaluate(rond_of))
         assert values == [100, 0, 100], values
         assert round_first.evaluate('el => getComputedStyle(el).fontWeight') == '400'
+        both = page.locator('.variable-sample.both span').first
+        assert both.evaluate("el => el.getAnimations().map(a => a.animationName)") == ['variable-weight', 'roundness-flip']
+        for time, expected in ((720, '"ROND" 100'), (2520, '"ROND" 0')):
+            both.evaluate('(el, time) => el.getAnimations().forEach(a => {a.pause(); a.currentTime = time})', time)
+            assert both.evaluate('el => getComputedStyle(el).fontVariationSettings') == expected
         page.close()
         page = new_page(browser, reduced_motion='reduce')
         page.goto(url, wait_until='networkidle')
         for sample in page.locator('.variable-sample:not(.round)').all():
             assert [child.evaluate('el => getComputedStyle(el).fontWeight') for child in sample.locator('span').all()] == ['100', '900']
-        for sample in page.locator('.variable-sample.round').all():
+        for sample in page.locator('.variable-sample:is(.round, .both)').all():
             assert [child.evaluate('el => getComputedStyle(el).fontVariationSettings') for child in sample.locator('span').all()] == ['"ROND" 0', '"ROND" 100']
         for index, sample in enumerate(page.locator('.variable-sample.round').all()):
             assert [child.evaluate('el => getComputedStyle(el).fontWeight') for child in sample.locator('span').all()] == [str(index * 100 + 100)] * 2
