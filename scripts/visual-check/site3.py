@@ -35,7 +35,7 @@ def run(browser, url, site, out):
                     label = 'Mongdol Variable TTF 받기' if col == 0 else f'Mongdol W{col * 100} Variable TTF 받기'
                     sample = link.locator('.variable-sample')
                     assert sample.get_attribute('class').split() == ['variable-sample', 'both' if col == 0 else 'round']
-                    assert link.locator('span').last.inner_text() == '가변 TTF ↓'
+                    assert link.locator('span').last.inner_text() == ('가변 TTF ↓' if col == 0 else 'TTF ↓')
                     assert sample.inner_text() == '몽돌'
                     if col:
                         assert sample.evaluate('el => getComputedStyle(el).fontWeight') == str(col * 100), (width, col)
@@ -56,11 +56,11 @@ def run(browser, url, site, out):
                 assert min(box['width'], box['height']) >= 44, box
                 assert link.evaluate('''el => {
                   const outer = el.getBoundingClientRect();
-                  return [...el.children].every((child, index) => {
+                  return [...el.children].every(child => {
                     const range = document.createRange(); range.selectNodeContents(child);
                     const rects = [...range.getClientRects()];
                     const lines = new Set(rects.map(r => Math.round(r.top)));
-                    return rects.length > 0 && rects.every(r => r.left >= outer.left - 1 && r.right <= outer.right + 1) && lines.size <= (index === 0 ? 1 : 2);
+                    return rects.length > 0 && rects.every(r => r.left >= outer.left - 1 && r.right <= outer.right + 1) && lines.size === 1;
                   });
                 }'''), (width, row, col, '칸 글자 잘림')
             wrapper = page.locator('.download-table-wrap')
@@ -76,6 +76,32 @@ def run(browser, url, site, out):
                 left = head.bounding_box()['x']
                 wrapper.evaluate('el => el.scrollLeft = el.scrollWidth')
                 assert abs(head.bounding_box()['x'] - left) <= 1
+            page.close()
+
+    def variable_row_geometry():
+        for width in (360, 390, 430, 700, 701, 720, 768, 1024, 1440):
+            page = new_page(browser, viewport={'width': width, 'height': 900})
+            page.goto(url, wait_until='networkidle')
+            rows = page.locator('.download-table tbody tr')
+            heights = rows.evaluate_all('els => els.map(el => el.getBoundingClientRect().height)')
+            assert abs(heights[0] - heights[1]) <= 1, (width, heights[:2])
+            tops = rows.first.locator('.variable-sample').evaluate_all('els => els.map(el => el.getBoundingClientRect().top)')
+            assert len(tops) == 10 and max(tops) - min(tops) <= 1, (width, tops)
+            lines = page.locator('.download-table tbody td a').evaluate_all('''els => els.map(el => [...el.children].map(child => {
+              const range = document.createRange(); range.selectNodeContents(child);
+              return new Set([...range.getClientRects()].map(r => Math.round(r.top))).size;
+            }))''')
+            assert all(count == 1 for cell in lines for count in cell), (width, '두 줄 칸')
+            wrapper = page.locator('.download-table-wrap')
+            scrolls = wrapper.evaluate('el => el.scrollWidth > el.clientWidth + 1')
+            assert scrolls or width not in (360, 390, 430, 701, 720), (width, '밀려야 하는 폭에서 표가 안 밀림')
+            assert not scrolls or width < 768, (width, '768 이상에서 표가 밀림')
+            if scrolls:
+                head = page.locator('.download-table tbody th').first
+                left = head.bounding_box()['x']
+                wrapper.evaluate('el => el.scrollLeft = el.scrollWidth')
+                assert abs(head.bounding_box()['x'] - left) <= 1, (width, '첫 열 밀림')
+                assert wrapper.evaluate('el => el.scrollLeft > 0'), width
             page.close()
 
     def mobile_banner():
@@ -192,6 +218,7 @@ def run(browser, url, site, out):
             page.close()
 
     checks.run('문구와 파일 표', copy_and_table)
+    checks.run('가변 행 높이와 첫 열', variable_row_geometry)
     checks.run('견본 크기와 칸', sample_size)
     checks.run('파일 줄 오른쪽 끝', download_alignment)
     checks.run('글자판 잉크 거리', glyph_ink)

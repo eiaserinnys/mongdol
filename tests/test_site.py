@@ -171,7 +171,7 @@ def test_variable_row_is_first(built):
     cells = re.findall(r'<td><a href="([^"]+)" aria-label="([^"]+)">(.*?)</a></td>', rows[0][1], re.S)
     assert [href.removeprefix(prefix) for href, _, _ in cells] == ['MongdolVariable.ttf', *(f'MongdolVariable-W{w}.ttf' for w in range(100, 1000, 100))]
     assert [label for _, label, _ in cells] == ['Mongdol Variable TTF 받기', *(f'Mongdol W{w} Variable TTF 받기' for w in range(100, 1000, 100))]
-    assert all(inner.endswith('<span>가변 TTF ↓</span>') for _, _, inner in cells)
+    assert [inner.rsplit('<span>', 1)[1] for _, _, inner in cells] == ['가변 TTF ↓</span>', *['TTF ↓</span>'] * 9]
     assert 'class="variable-sample both"' in cells[0][2]
     for weight, (_, _, inner) in zip(range(100, 1000, 100), cells[1:]):
         assert f'class="variable-sample round" style="font-weight:{weight}"' in inner

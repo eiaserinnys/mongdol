@@ -11,6 +11,7 @@ DIST = Path(os.environ.get('MONGDOL_DIST', ROOT / 'dist'))
 STYLES = ('Thin', 'ExtraLight', 'Light', 'Regular', 'Medium', 'SemiBold', 'Bold', 'ExtraBold', 'Black')
 ROUNDNESS = (0, 13, 25, 38, 50, 63, 75, 88, 100)
 WEIGHTS = tuple(range(100, 1000, 100))
+# W100 몽돌 ROND 0에서 렌더러 반올림 차이가 약 2.2% 남는다
 WEIGHT_RENDER_TOLERANCE = .03
 
 
@@ -122,4 +123,11 @@ def test_weight_variable_fonts():
                 a = render_gray(path, text, [rond])
                 b = render_gray(variable, text, [weight, rond])
                 assert np.abs(a - b).sum() <= b.sum() * WEIGHT_RENDER_TOLERANCE, (weight, rond, text)
+        for rond, other in ((0, 100), (100, 0)):
+            near = far = 0
+            for text in ('몽돌', 'Ag'):
+                a = render_gray(path, text, [rond])
+                near += np.abs(a - render_gray(variable, text, [weight, rond])).sum()
+                far += np.abs(a - render_gray(variable, text, [weight, other])).sum()
+            assert near < far, (weight, rond, near, far)
     assert len(families) == 19
