@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import pipe
 from common import PRET_VF
 from seam_notch import NOTCH_DEPTH, glyph_seams
+from test_zero_seams import baseline, check_output
 
 SMALLER_STAGE_CHAR = "곋"  # v1.000: 51.3 at 930; recovered from reduced, depths 0/0.1/0.2 at 45/400/930.
 OVERLAP_NOTCH_CHAR = "됪"
@@ -38,9 +39,10 @@ def seams_at(outlines, ch, weight):
 
 
 def test_fallback_glyph_returns_to_full_radius_without_a_seam_notch(outlines):
-    result, _ = outlines[SMALLER_STAGE_CHAR]
-    assert (result["stage"], result.get("visible_recovery")) == ("overlap", True)
-    assert result["replaced_stage"] == "reduced"
+    result, source = outlines[SMALLER_STAGE_CHAR]
+    original = baseline(result, source)
+    assert (original[2], original[4].get("visible_recovery")) == ("overlap", True)
+    assert original[4]["replaced_stage"] == "reduced"
     for weight in (45, 400, 930):
         seams = seams_at(outlines, SMALLER_STAGE_CHAR, weight)
         assert seams.depth <= NOTCH_DEPTH, seams
@@ -59,6 +61,8 @@ def test_visible_corner_rounding_is_rejected_when_it_would_open_a_notch(outlines
 
 
 def test_recovery_is_rejected_when_heavy_weights_gain_notches(outlines):
-    result, _ = outlines[REJECTED_CHAR]
-    assert result["stage"] == "reduced"
-    assert not result.get("visible_recovery")
+    result, source = outlines[REJECTED_CHAR]
+    original = baseline(result, source)
+    assert original[2] == "reduced"
+    assert not original[4].get("visible_recovery")
+    check_output(result, source)

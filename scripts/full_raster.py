@@ -208,13 +208,13 @@ def seam_sheet(path, title, reference, variable, cells):
 
 
 def seam_sheets(dist, out, reference, recovered, worse):
-    """recovered: {char: replaced_stage} of Hangul rounded on union corners only."""
+    """Draw the recovered glyphs and the seam regressions against the release."""
     restored = [ch for ch, stage in recovered.items() if stage != "overlap"]
     chosen = spread(restored, 60)
     chosen += spread([ch for ch, stage in recovered.items() if stage == "overlap"], 60 - len(chosen))
-    seam_sheet(out / "seam-fix.png", f"합집합 모서리만 깎아 채택한 한글 {len(recovered)}자 가운데 {len(chosen)}자 (ROND 100)",
+    seam_sheet(out / "seam-fix.png", f"이음매와 둥글림을 개선한 한글 {len(recovered)}자 가운데 {len(chosen)}자 (ROND 100)",
                reference, dist / VARIABLE, [(ch, f"replaced_stage: {recovered[ch]}", {}) for ch in chosen])
-    seam_sheet(out / "seam-new.png", f"홈이 새로 생기거나 6단위 넘게 깊어진 한글 {len(worse)}자 (ROND 100, 빨간 원이 홈)",
+    seam_sheet(out / "seam-new.png", f"홈이 새로 생기거나 깊어진 한글 {len(worse)}자 (빨간 원은 마스터 홈)",
                reference, dist / VARIABLE,
                [(ch, f"홈 {row['before']} → {row['after']}" + (f" · replaced_stage: {recovered[ch]}" if ch in recovered else ""),
                  {w: [point for _, point in notches] for w, notches in row["notches"].items()})

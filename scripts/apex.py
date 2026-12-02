@@ -6,6 +6,7 @@ from common import ALLO_CORNER_RATIO, MIN_CORNER_ANGLE, WEIGHTS
 from geom import unit
 from measure_helpers import sarea
 from round_geometry import analyse_master, explicit
+from seam_arcs import extend_handles
 from union import pathops_union, ref_points, segments, to_path
 
 CORNER_COSINE = math.cos(math.radians(MIN_CORNER_ANGLE))
@@ -203,7 +204,7 @@ def exposed_by_roundness(outlines):
     return found
 
 
-def clip_exposed(outlines, records):
+def clip_exposed(outlines, records, only=None):
     result = dict(outlines)
     clipped = {}
     targets = exposed_by_roundness(outlines)
@@ -214,6 +215,8 @@ def clip_exposed(outlines, records):
         current = list(contours)
         sources = outlines[w, 0]
         for ci, i in sorted(targets[rond]):
+            if only is not None and (ci, i) not in only:
+                continue
             runs = vertex_runs(encoded([current[ci]])[0])
             if i not in runs:
                 continue
@@ -255,13 +258,18 @@ def clip_exposed(outlines, records):
     return result, updated
 
 
-def round_exposed(outlines, records, scale):
+def round_exposed(outlines, records, scale, only=None, bias=(1.0, 1.0), force=None):
     masters = {w: encoded(outlines[w, 100]) for w in WEIGHTS}
     active = {w: exposed_indices(masters[w]) for w in WEIGHTS}
     mid = exposed_indices(medium_bold(masters[400], masters[930]))
     active[400].update(mid)
     active[930].update(mid)
+    if force:
+        for w, runs in force.items():
+            active[w].update(runs)
     targets = set().union(*active.values())
+    if only is not None:
+        targets &= only
     if not targets:
         return outlines, records
 
@@ -286,9 +294,12 @@ def round_exposed(outlines, records, scale):
                     v = basis[i][:2]
                     prev, control_in = adjacent(basis, i, -1)
                     nxt, control_out = adjacent(basis, run[-1], 1)
-                    extent = min(math.dist(v, prev), math.dist(v, nxt)) * scale * rond / 100
-                    a = trim_edge(basis, v, prev, control_in, extent, moves)
-                    b = trim_edge(basis, v, nxt, control_out, extent, moves)
+                    base_extent = min(math.dist(v, prev), math.dist(v, nxt)) * scale * rond / 100
+                    extent_in = min(math.dist(v, prev), base_extent * bias[0])
+                    extent_out = min(math.dist(v, nxt), base_extent * bias[1])
+                    extent = math.sqrt(extent_in * extent_out)
+                    a = trim_edge(basis, v, prev, control_in, extent_in, moves)
+                    b = trim_edge(basis, v, nxt, control_out, extent_out, moves)
                     moves.update({j: b for j in run[1:]})
                     if rond == 100:
                         inward = unit(prev[0] - v[0], prev[1] - v[1])
@@ -296,7 +307,8 @@ def round_exposed(outlines, records, scale):
                         turn = math.acos(max(-1, min(1, -sum(x * y for x, y in zip(inward, outward)))))
                         if turn:
                             midpoint = tuple((x + 2 * y + z) / 4 for x, y, z in zip(a, v, b))
-                            applied[weight, ci, i] = (contour[i][:2], extent, extent / math.tan(turn / 2), midpoint)
+                            arms = (math.dist(v, [round(x) for x in a]), math.dist(v, [round(x) for x in b]))
+                            applied[weight, ci, i] = (contour[i][:2], extent, extent / math.tan(turn / 2), midpoint, arms)
                 inserts[i] = [[*a, 1], [*((x + y) / 2 for x, y in zip(a, v)), 0],
                               [*((x + y) / 2 for x, y in zip(v, b)), 0]]
                 moves[i] = b
@@ -310,16 +322,16 @@ def round_exposed(outlines, records, scale):
         change = next((applied.pop((record["w"], ci, i)) for i in indices
                        if start <= i < end and (record["w"], ci, i) in applied), None)
         if change:
-            _, extent, radius, midpoint = change
+            _, extent, radius, midpoint, (e_in, e_out) = change
             record = dict(record, e=extent, r=radius, convex=True, note="exposed round",
-                          round_curve=True, apex_midpoint=midpoint)
+                          round_curve=True, apex_midpoint=midpoint, e_in=e_in, e_out=e_out)
         shifted = (start + 3 * sum(i < start for i in indices), end + 3 * sum(i < end for i in indices))
         updated.append(dict(record, slot=shifted))
 
     for weight in sorted({w for w, _, _ in applied}):
         existing = outlines[weight, 100]
         rows, _, _ = analyse_master([explicit(c) for c in existing], {"min_angle": MIN_CORNER_ANGLE})
-        for (w, ci, i), (point, extent, radius, midpoint) in applied.items():
+        for (w, ci, i), (point, extent, radius, midpoint, _) in applied.items():
             if w != weight:
                 continue
             row = next((row for row in rows[ci] if row and row["v"] == point
@@ -328,7 +340,7 @@ def round_exposed(outlines, records, scale):
                 continue
             thickness = min(t for t in (row.get("t_in"), row.get("t_out")) if t)
             slot = i + 3 * sum(j < i for j in by_contour[ci])
-            key = min((r["k"] for r in updated if r["w"] == w and r["ci"] == ci), default=0) - 1
+            key = min(0, min((r["k"] for r in updated if r["w"] == w and r["ci"] == ci), default=0)) - 1
             updated.append(dict(w=w, ci=ci, k=key, next_k=key, slot=(slot, slot + 4), v=point,
                                 e=extent, r=radius, rt=ALLO_CORNER_RATIO[w] * thickness, t=thickness,
                                 note="exposed round", convex=True, kind="corner", moved_to_end=False, apex_midpoint=midpoint,
@@ -364,3 +376,60 @@ def sharp_count(outlines):
     regular = encoded(outlines[400, 100])
     heavy = encoded(outlines[930, 100])
     return sum(len(sharp_vertices(contours)) for contours in (regular, medium_bold(regular, heavy), heavy))
+
+
+def treatments(out, records, problems):
+    clipped, rows = clip_exposed(out, records)
+    if clipped is not out:
+        yield "clip", clipped, rows
+        for scale in (.08, .12):
+            small, small_rows = round_exposed(clipped, rows, scale)
+            if small is not clipped:
+                yield f"clip and round remaining runs {scale}", small, small_rows
+    bends = [(w, point) for kind, w, point in problems if kind == "right angle"]
+    if len(bends) == 1:
+        w, point = bends[0]
+        targets = {(ci, i) for ci, i in exposed_by_roundness(out)[100]
+                   if math.dist(out[w, 100][ci][i][:2], point) <= 1.5}
+        if targets:
+            rounded, updated = round_exposed(out, records, .15, only=targets)
+            slots = {(w, row["ci"], row["k"]) for row in updated
+                     if row["w"] == w and math.dist(row["v"], point) <= 1.5}
+            yield "round local angle and extend tangent handles", *extend_handles(rounded, updated, slots, .4)
+    bases = [(clipped, rows)]
+    if clipped is not out:
+        bases.append((out, records))
+    for basis, rows in bases:
+        forced = {}
+        for kind, w, point in problems:
+            if kind != "sharp":
+                continue
+            for ci, contour in enumerate(encoded(basis[w, 100])):
+                for i in vertex_runs(contour):
+                    if math.dist(contour[i][:2], point) <= 8:
+                        forced.setdefault(w, set()).add((ci, i))
+        if forced:
+            targets = set().union(*forced.values())
+            for scale in (.5, .55, .2, .08):
+                rounded, updated = round_exposed(basis, rows, scale, only=targets, force=forced)
+                if rounded is not basis:
+                    yield f"round exposed source corner {scale}", rounded, updated
+                    for extent in (.08, .2):
+                        finish, records_after = round_exposed(rounded, updated, extent)
+                        if finish is not rounded:
+                            yield f"round source corner {scale} and remaining runs {extent}", finish, records_after
+        first = round_exposed(basis, rows, .68)
+        if first[0] is not basis:
+            yield "round .68", *round_exposed(*first, .68)
+    for scale in (0.2, 0.08):
+        first = round_exposed(out, records, scale)
+        if first[0] is not out:
+            yield f"round {scale}", *round_exposed(*first, scale)
+    for target in sorted(set().union(*exposed_by_roundness(out).values()))[:4]:
+        clipped, rows = clip_exposed(out, records, only={target})
+        if clipped is not out:
+            yield "clip run", clipped, rows
+        for bias in ((1.25, 1.0), (1.0, 1.25)):
+            rounded, rows = round_exposed(out, records, 0.12, only={target}, bias=bias)
+            if rounded is not out:
+                yield "round run", rounded, rows

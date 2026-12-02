@@ -1,25 +1,19 @@
-"""Corner rounding for TrueType contours with one point structure across masters.
-
-Input: {w: [[ [x,y,on], ... ], ...]} for w in WEIGHTS (identical structure).
-Output: {(w, rond): contours}, records (per corner per master) for metrics.
-"""
+"""Round compatible TrueType outlines and report the emitted corner geometry."""
 import math
 import statistics as st
 
 from common import ALLO_CORNER_RATIO, ALLO_END_RATIO
 from geom import unit, winding
-from union import to_path
 from round_geometry import (
     Contour,
-    analyse_master,
     arc_inside,
     corner_arc,
     cut_samples,
     emit_contour,
-    explicit,
     corner_slots,
     others_winding,
     param_at_chord,
+    prepare_rounding,
     qder,
     qev,
     seg_len,
@@ -30,22 +24,19 @@ from measure_helpers import end_angle
 from round_safety import midpoint_contour
 HEAVY = 930
 
-
-def round_glyph(masters, cfg):
+def round_glyph(masters, cfg, *, prepared=None, round_weights=None):
     W = sorted(masters)
     corner_only_weights = cfg.get("corner_only_weights", W)
     corner_factors = cfg.get("corner_factors", {})
+    extent_bias = cfg.get("extent_bias", {})
     open_ends = cfg.get("open_ends", ())
     corner_regions = cfg.get("corner_regions", {})
     overlap = cfg.get("keep_overlaps")
     visible_corners = cfg.get("visible_corners", {})
     union_corners = cfg.get("union_corners", {})
-    ex = {w: [explicit(c) for c in masters[w]] for w in W}
+    ex, A, original_paths = prepared if prepared is not None else prepare_rounding(masters, cfg)
     n_on = [[sum(1 for p in c if p[2]) for c in ex[w]] for w in W]
     assert all(x == n_on[0] for x in n_on), "structure mismatch"
-    A = {}
-    for w in W:
-        A[w] = analyse_master(ex[w], cfg)
     cand = {w: [[(r is not None and r["ang"] >= cfg["min_angle"] and r["ang"] < cfg.get("max_angle", 181) and (r["convex"] or r["own_convex"]))
                  for r in A[w][0][ci]] for ci in range(len(ex[w]))] for w in W}
     covered_stops = {w: set() for w in W}
@@ -83,12 +74,12 @@ def round_glyph(masters, cfg):
     out = {}
     records = []
     slots = corner_slots(ex[W[0]], corner)
-    for w in W:
+    for w in W if round_weights is None else round_weights:
         corner_only = cfg.get("corner_only", ()) if w in corner_only_weights else ()
         radius_factors = cfg.get("radius_factors", {}) if w in cfg.get("radius_weights", W) else {}
         regular_overlap = overlap and w == 400 and not cfg.get("shallow_caps")
         info, polys, cpolys = A[w]
-        original_path = to_path(ex[w])
+        original_path = original_paths[w]
         capped_contours = set()
         for rond in sorted(cfg["ronds"], key=lambda r: (r not in (0, 100), r)):
             scale = 0 if rond == 0 else (1.0 if rond == 100 else cfg["r50"] if rond == 50 else rond / 100)
@@ -116,7 +107,6 @@ def round_glyph(masters, cfg):
                 C = Contour(ex[w][ci])
                 segs = [C.seg_after(k) for k in range(m)]
                 lens = [seg_len(s) if s[1] is not None else math.dist(s[0], s[2]) for s in segs]
-
                 active_runs = {rows[j]["run"] for j in range(m) if rows[j] is not None and active[w][ci][j]}
 
                 def is_stop(k):
@@ -182,7 +172,7 @@ def round_glyph(masters, cfg):
                             target = ALLO_CORNER_RATIO[w] * min(width) * d["tan_half"] * scale
                             d["e"] = max(d["e"], target)
             for (ci, k), target in want.items():
-                target["e"] *= radius_factors.get(ci, 1) * corner_factors.get((w, ci, k), 1)
+                target["e"] *= radius_factors.get(ci, 1) * corner_factors.get((w, ci, k), corner_factors.get((w, ci, None), 1))
             source_rows = {key: dict(info[key[0]][key[1]], t=d["t"], Lout=paths[key]["Lout"],
                                      next_k=paths[key]["out_stop"]) for key, d in want.items()}
             ends, moved = stroke_end_measurement(source_rows)
@@ -318,20 +308,20 @@ def round_glyph(masters, cfg):
 
             def make_arc(key, e, square):
                 r = info[key[0]][key[1]]
-                jg_in = junction_geom(key, e, "in")
-                jg_out = junction_geom(key, e, "out")
+                back, front = extent_bias.get((w, *key), (1.0, 1.0))
+                jg_in = junction_geom(key, e, "in") if back == front == 1 else None
+                jg_out = junction_geom(key, e, "out") if back == front == 1 else None
                 if jg_in:
                     A_in, d1, land_in, cv_in, cs_in = jg_in["P"], jg_in["d"], None, jg_in["cons_v"], jg_in["cons_s"]
                 else:
-                    A_in, d1, land_in, cv_in, cs_in = walk(key, e, "in")
+                    A_in, d1, land_in, cv_in, cs_in = walk(key, e * back, "in")
                 if jg_out:
                     A_out, d2, land_out, cv_out, cs_out = jg_out["P"], jg_out["d"], None, jg_out["cons_v"], jg_out["cons_s"]
                 else:
-                    A_out, d2, land_out, cv_out, cs_out = walk(key, e, "out")
+                    A_out, d2, land_out, cv_out, cs_out = walk(key, e * front, "out")
                 points = corner_arc((A_in, d1), (A_out, d2), r["v"], e, square)
                 return dict(pts=points, land_in=land_in, land_out=land_out,
                             cv_in=cv_in, cs_in=cs_in, cv_out=cv_out, cs_out=cs_out, d1=d1, d2=d2)
-
             arcs = {}
             notes = {}
             for key, d in want.items():
@@ -406,6 +396,7 @@ def round_glyph(masters, cfg):
                     partner = (ci, path["out_stop"])
                     if ((w, *key) in open_ends or not corner_factors.get((w, *key), 1)
                             or not corner_factors.get((w, *partner), 1)
+                            or (w, *key) in extent_bias or (w, *partner) in extent_bias
                             or partner == key or partner not in want or key in caps or partner in caps
                             or not radius_factors.get(ci, 1) or (w == HEAVY and key not in ends)):
                         continue
@@ -473,11 +464,16 @@ def round_glyph(masters, cfg):
                     row = info[ci][k]
                     path = paths[key]
                     arc, extent = arcs[key]
+                    back, front = extent_bias.get((w, *key), (1.0, 1.0))
+                    extent *= math.sqrt(back * front)
                     enter = contact(arc, row, "in")
                     exit_point = contact(arc, row, "out")
                     th = d.get("tan_half", 1) or 1
                     moved_to_end = key in moved and d["kind"] != "end"
                     open_end = (w, *key) in open_ends
+                    extents = {} if back == front == 1 else {
+                        "e_in": math.dist(row["v"], tuple(round(x) for x in enter[0])),
+                        "e_out": math.dist(row["v"], tuple(round(x) for x in exit_point[0]))}
                     records.append(dict(
                         w=w, ci=ci, k=k, slot=slots[key], round_curve=arc is not None, kind="end" if moved_to_end else d["kind"], t=d["t"], ang=row["ang"],
                         moved_to_end=moved_to_end, stroke_end=key in ends and not open_end,
@@ -488,15 +484,13 @@ def round_glyph(masters, cfg):
                         out_corner=(ci, path["out_stop"]) in want,
                         len_in=row["len_in"], len_out=row["len_out"], note=notes[key] or ("open end" if open_end else ""), v=row["v"],
                         d1=row["d1"], d2=row["d2"], enter=enter, exit=exit_point,
-                        capped=key in caps, skewed=key in skewed,
+                        capped=key in caps, skewed=key in skewed, **extents,
                     ))
             by_contour = [{} for _ in corner]
             for (ci, k), arc in arcs.items():
                 by_contour[ci][k] = arc
-            out[w, rond] = [
-                emit_contour(c, corners, contour_arcs)
-                for c, corners, contour_arcs in zip(ex[w], corner, by_contour)
-            ]
+            out[w, rond] = [emit_contour(c, corners, contour_arcs)
+                            for c, corners, contour_arcs in zip(ex[w], corner, by_contour)]
             if rond == 50 and (w, 0) in out:
                 for ci in capped_contours:
                     sharp, rounded = out[w, 0][ci], out[w, 100][ci]

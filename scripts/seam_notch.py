@@ -4,14 +4,23 @@ A real corner is a convex turn of at least 30 degrees measured with 20-unit arms
 steps left where two pieces meet do not count. A notch is a region of the source union that the
 result lost, deeper than 6 units and farther than 8 units from every real corner. A sharp corner is
 a real corner of at least 60 degrees that the result still fills 2.5 units inside.
+
+The difference is taken with GEOS on 32-segment polygons because the PathOps difference of these
+outlines both misses and invents regions. Depths are compared before any display rounding.
 """
 import math
+from functools import cached_property
 from typing import NamedTuple
 
 import numpy as np
 import pathops
+import shapely
+from shapely.geometry import LineString, MultiLineString, Point
+from shapely.ops import polygonize, unary_union
+from shapely.strtree import STRtree
 
-from fill_shape import boundary_edges, distances
+from common import ALLO_CORNER_RATIO
+from fill_shape import FillComparison, corner_regions, path_points
 from union import ev, to_path
 
 NOTCH_DEPTH = 6
@@ -20,6 +29,7 @@ CORNER_TURN = 30
 CORNER_CLEARANCE = 8
 SHARP_TURN = 60
 SHARP_PROBE = 2.5
+POLYGON_STEPS = 32
 
 
 class Seams(NamedTuple):
@@ -83,66 +93,253 @@ def real_corners(path):
         lengths = np.linalg.norm(np.roll(points, -1, 0) - points, axis=1)
         offsets = np.concatenate([[0], np.cumsum(lengths)])
         total = offsets[-1]
+        if total <= 0:
+            continue
 
-        def at(offset):
-            offset %= total
-            i = min(int(np.searchsorted(offsets, offset, side="right")) - 1, count - 1)
-            fraction = (offset - offsets[i]) / max(lengths[i], 1e-9)
-            return points[i] + (points[(i + 1) % count] - points[i]) * fraction
+        def at_many(values):
+            v = np.asarray(values) % total
+            index = np.minimum(np.searchsorted(offsets, v, side="right") - 1, count - 1)
+            fraction = (v - offsets[index]) / np.maximum(lengths[index], 1e-9)
+            return points[index] + (points[(index + 1) % count] - points[index]) * fraction[..., None]
 
-        turns = []
-        for i in range(count):
-            u = points[i] - at(offsets[i] - CORNER_ARM)
-            v = at(offsets[i] + CORNER_ARM) - points[i]
-            turns.append(math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) * sign)
+        u = points - at_many(offsets[:-1] - CORNER_ARM)
+        v = at_many(offsets[:-1] + CORNER_ARM) - points
+        turns = np.degrees(np.arctan2(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0],
+                                      u[:, 0] * v[:, 0] + u[:, 1] * v[:, 1])) * sign
         taken = []
         for i in sorted(range(count), key=lambda i: -turns[i]):
             if turns[i] < CORNER_TURN:
                 break
             if all(min(abs(offsets[i] - offsets[j]), total - abs(offsets[i] - offsets[j])) > CORNER_ARM for j in taken):
                 taken.append(i)
-                bisector = (at(offsets[i] - 4) + at(offsets[i] + 4)) / 2 - points[i]
+                bisector = (at_many(offsets[i] - 4) + at_many(offsets[i] + 4)) / 2 - points[i]
                 length = np.linalg.norm(bisector)
                 unit = tuple(bisector / length) if length > 1e-6 else (0.0, 0.0)
-                found.append((tuple(points[i]), turns[i], unit))
+                found.append((tuple(points[i]), float(turns[i]), unit))
     return found
 
 
-def weight_seams(source, result):
-    """Notches [(depth, [x, y])] and sharp corners [[x, y]] of one weight."""
-    original = simplified(source)
-    # pathops returns wrong differences for unrounded coordinates; the font stores integers anyway.
-    rounded = simplified([[[round(x), round(y), on] for x, y, on in contour] for contour in result])
-    corners = real_corners(original)
-    corner_points = np.asarray([point for point, _, _ in corners]) if corners else np.zeros((0, 2))
-    edges = boundary_edges(original)
-    notches = []
-    for region in flattened(pathops.op(original, rounded, pathops.PathOp.DIFFERENCE), 8):
-        points = dense(region)
-        if len(points) < 3:
-            continue
-        depth = math.sqrt(float(np.concatenate(
-            [distances(points[i:i + 256], edges) for i in range(0, len(points), 256)]).max()))
+def as_polygon(path, steps=POLYGON_STEPS):
+    lines = [LineString(p + [p[0]]) for p in flattened(path, steps)]
+    linework = MultiLineString(lines)
+    faces = polygonize(linework if linework.is_simple else unary_union(lines))
+    return unary_union([face for face in faces if path.contains(face.representative_point().coords[0])])
+
+
+class SeamComparison:
+    """One source glyph at one weight; results are measured against it."""
+
+    def __init__(self, source, weight=400, fill=None):
+        self.contours = source
+        self.weight = weight
+        self.fill = fill if fill is not None else FillComparison(source, weight)
+        path = self.fill.path
+        self.polygon = as_polygon(path)
+        self.boundary = self.polygon.boundary
+        self.corners = real_corners(path)
+        self._results = {}
+        self._piece_comparisons = {}
+        self._source_corner_windows = {}
+
+    @cached_property
+    def boundary_index(self):
+        edges = []
+        for ring in shapely.get_parts(self.boundary):
+            coordinates = np.asarray(ring.coords)
+            edges.extend(shapely.linestrings(np.stack((coordinates[:-1], coordinates[1:]), axis=1)))
+        return STRtree(edges)
+
+    @cached_property
+    def possible_deep_loss(self):
+        interior = self.polygon.buffer(-(NOTCH_DEPTH - 0.05), quad_segs=16)
+        shapely.prepare(interior)
+        return interior
+
+    def depths(self, points):
+        indices, distances = self.boundary_index.query_nearest(
+            shapely.points(points), all_matches=False, return_distance=True)
+        depth = np.full(len(points), math.inf)
+        edge = np.full(len(points), -1)
+        depth[indices[0]] = distances
+        edge[indices[0]] = indices[1]
+        return depth, edge
+
+    @cached_property
+    def end_contacts(self):
+        pieces = [as_polygon(to_path([c])) for c in self.contours]
+        contacts = []
+        for i, a in enumerate(pieces):
+            for j in range(i):
+                contact = a.intersection(pieces[j])
+                if contact.geom_type != "Point" or contact.is_empty:
+                    continue
+                windows = []
+                for k in (i, j):
+                    comparison = self.piece_comparison(k)
+                    end_windows = [as_polygon(path) for _, path, _ in corner_regions(
+                        comparison.visible_contours, comparison.corner_info, self.weight, ends_only=True)]
+                    end_windows = [window for window in end_windows if window.covers(contact)]
+                    if not end_windows:
+                        break
+                    windows.append(unary_union(end_windows).intersection(pieces[k]))
+                if len(windows) == 2:
+                    contacts.append((contact, windows))
+        return contacts
+
+    def piece_comparison(self, index):
+        if index not in self._piece_comparisons:
+            self._piece_comparisons[index] = FillComparison([self.contours[index]], self.weight)
+        return self._piece_comparisons[index]
+
+    def windows(self, fill):
+        weights = sorted(ALLO_CORNER_RATIO)
+        ratio = float(np.interp(self.weight, weights, [ALLO_CORNER_RATIO[w] for w in weights]))
+        regions = corner_regions(fill.visible_contours, fill.corner_info, self.weight, corner_ratio=ratio)
+        return [as_polygon(path) for _, path, _ in regions]
+
+    @cached_property
+    def corner_windows(self):
+        return self.windows(self.fill)
+
+    def piece_windows(self, anchors):
+        for i, contour in enumerate(self.contours):
+            possible = [p for p in anchors if any(on and math.dist((x, y), p.coords[0]) <= 1 for x, y, on in contour)]
+            if not possible:
+                continue
+            fill = self.piece_comparison(i)
+            owned = [p for p in possible if any(math.dist(q, p.coords[0]) <= 1 for q in fill.corners)]
+            if owned:
+                if i not in self._source_corner_windows:
+                    self._source_corner_windows[i] = self.windows(fill)
+                yield from (window for window in self._source_corner_windows[i]
+                            if any(window.distance(p) <= 1 for p in owned))
+
+    def deepest(self, ring):
+        points = dense(list(ring.coords)[:-1])
+        if not len(points):
+            return 0.0, []
+        depths, edges = self.depths(points)
+        index = int(np.argmax(depths))
+        depth, point = float(depths[index]), points[index]
         if depth <= NOTCH_DEPTH:
-            continue
-        if len(corner_points) and np.min(np.linalg.norm(points[:, None, :] - corner_points[None], axis=2)) <= CORNER_CLEARANCE:
-            continue
-        middle = points.mean(0)
-        notches.append((round(depth, 1), [round(float(middle[0])), round(float(middle[1]))]))
-    sharp = []
-    for point, turn, bisector in corners:
-        if turn < SHARP_TURN:
-            continue
-        probe = (point[0] + SHARP_PROBE * bisector[0], point[1] + SHARP_PROBE * bisector[1])
-        if original.contains(probe) and rounded.contains(probe):
-            sharp.append([round(float(point[0])), round(float(point[1]))])
-    return notches, sharp
+            starts = points
+            ends = np.roll(points, -1, axis=0)
+            left = depths
+            right = np.roll(depths, -1)
+            first_edge, last_edge = edges, np.roll(edges, -1)
+            for _ in range(10):
+                length = np.linalg.norm(ends - starts, axis=1)
+                possible = ((left + right + length) / 2 > NOTCH_DEPTH) & (first_edge != last_edge)
+                if not possible.any():
+                    break
+                starts, ends, left, right = starts[possible], ends[possible], left[possible], right[possible]
+                first_edge, last_edge = first_edge[possible], last_edge[possible]
+                middle = (starts + ends) / 2
+                midpoint, middle_edge = self.depths(middle)
+                index = int(np.argmax(midpoint))
+                if midpoint[index] > depth:
+                    depth, point = float(midpoint[index]), middle[index]
+                if depth > NOTCH_DEPTH:
+                    break
+                starts, ends = np.concatenate((starts, middle)), np.concatenate((middle, ends))
+                left, right = np.concatenate((left, midpoint)), np.concatenate((midpoint, right))
+                first_edge = np.concatenate((first_edge, middle_edge))
+                last_edge = np.concatenate((middle_edge, last_edge))
+        return depth, point.tolist()
+
+    def _measure_outline(self, contours):
+        path = simplified(contours)
+        polygon = as_polygon(path)
+        notches, natural = [], {}
+        loss = self.polygon.difference(polygon)
+        separated = {}
+        for contact, windows in self.end_contacts:
+            if not loss.covers(contact) or polygon.contains(contact):
+                continue
+            curves = []
+            for segment in path_points(path):
+                a, control, b = segment
+                if control is not None and abs((control[0] - a[0]) * (b[1] - a[1])
+                                               - (control[1] - a[1]) * (b[0] - a[0])) > 1e-6:
+                    curves.append(LineString([ev(segment, i / POLYGON_STEPS) for i in range(POLYGON_STEPS + 1)]))
+            cut_curves = unary_union(curves).intersection(loss.boundary.buffer(1e-6))
+            separated[contact] = (unary_union(windows).buffer(0.15),
+                                  all(cut_curves.intersection(window).length > 1 for window in windows))
+        for region in shapely.get_parts(loss):
+            if region.is_empty or region.geom_type != "Polygon":
+                continue
+            if not shapely.intersects(self.possible_deep_loss, region):
+                continue
+            rings = [region.exterior, *region.interiors]
+            if not any(self.deepest(ring)[0] > NOTCH_DEPTH for ring in rings):
+                continue
+            for contact, (window, rounded_ends) in separated.items():
+                if region.covers(contact):
+                    for part in shapely.get_parts(region.intersection(window)):
+                        if part.geom_type == "Polygon" and not part.is_empty and part.covers(contact):
+                            finding = self.deepest(part.exterior)
+                            if finding[0] > NOTCH_DEPTH and rounded_ends:
+                                key = contact.coords[0]
+                                if key not in natural or finding[0] > natural[key][0]:
+                                    natural[key] = finding
+                            elif finding[0] > NOTCH_DEPTH:
+                                notches.append(finding)
+                    region = region.difference(window)
+            for part in shapely.get_parts(region):
+                if part.is_empty or part.geom_type != "Polygon":
+                    continue
+                nearby = [Point(p) for p, _, _ in self.corners
+                          if part.exterior.distance(Point(p)) <= CORNER_CLEARANCE]
+                if nearby:
+                    windows = [window for window in self.corner_windows
+                               if any(window.distance(p) <= 1 for p in nearby)]
+                    part = part.difference(unary_union(windows).buffer(0.15))
+                    if shapely.intersects(self.possible_deep_loss, part):
+                        part = part.difference(unary_union(list(self.piece_windows(nearby))).buffer(0.15))
+                for loss in shapely.get_parts(part):
+                    if loss.is_empty or loss.geom_type != "Polygon":
+                        continue
+                    for ring in [loss.exterior, *loss.interiors]:
+                        finding = self.deepest(ring)
+                        if finding[0] > NOTCH_DEPTH:
+                            notches.append(finding)
+        sharp = []
+        for point, turn, bisector in self.corners:
+            if turn >= SHARP_TURN:
+                probe = Point(*(p + SHARP_PROBE * v for p, v in zip(point, bisector)))
+                if self.polygon.contains(probe) and polygon.contains(probe):
+                    sharp.append(tuple(map(float, point)))
+        return notches, sharp, list(natural.values())
+
+    def findings(self, result, quantize=True):
+        coordinate = round if quantize else float
+        contours = tuple(tuple((coordinate(x), coordinate(y), int(on)) for x, y, on in contour)
+                         for contour in result)
+        if contours not in self._results:
+            if len(self._results) == 12:
+                self._results.pop(next(iter(self._results)))
+            self._results[contours] = self._measure_outline(contours)
+        return self._results[contours]
+
+    def measure(self, result, quantize=True):
+        notches, sharp, _ = self.findings(result, quantize)
+        return notches, sharp
+
+    def natural_separations(self, result, quantize=True):
+        return self.findings(result, quantize)[2]
 
 
-def glyph_seams(sources, results):
+def weight_seams(source, result, comparison=None):
+    """Notches [(depth, [x, y])] and sharp corners [[x, y]] of one weight."""
+    return (comparison or SeamComparison(source)).measure(result)
+
+
+def glyph_seams(sources, results, comparisons=None):
     """Measure {weight: contours} results, which must be the ROND 100 outlines, against their sources."""
     notches, sharp = {}, 0
     for weight, result in results.items():
-        notches[weight], corners = weight_seams(sources[weight], result)
+        comparison = comparisons[weight] if comparisons else SeamComparison(sources[weight], weight)
+        found, corners = comparison.measure(result)
+        notches[weight] = found
         sharp += len(corners)
     return Seams(notches, sharp)

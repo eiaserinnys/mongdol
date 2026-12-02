@@ -31,9 +31,15 @@ def results():
     (directory / "sel.json").write_text(json.dumps({"items": items, "skipped": []}, ensure_ascii=False))
     pipe.cmd_prep(run)
     pipe._init(run)
-    return {ch: (pipe._one(item), {w: pipe.glyph_points(font, name)
-                                      for w, font in pipe._FONTS.items()})
-            for item in items for ch, name, _ in [item]}
+    class Glyphs(dict):
+        def __missing__(self, ch):
+            name = cmap[ord(ch)]
+            value = (pipe._one((ch, name, "hangul")),
+                     {w: pipe.glyph_points(font, name) for w, font in pipe._FONTS.items()})
+            self[ch] = value
+            return value
+
+    return Glyphs()
 
 
 def instance(out, weight, rond):
@@ -163,6 +169,17 @@ def test_positive_width_neck_is_not_a_natural_separation():
     assert not comparison.natural_separations(result)
 
 
+def test_straight_cut_ends_are_not_a_natural_separation():
+    from seam_notch import SeamComparison
+
+    def rectangle(x0, y0, x1, y1):
+        return [[x0, y0, 1], [x0, y1, 1], [x1, y1, 1], [x1, y0, 1]]
+
+    comparison = SeamComparison([rectangle(0, 0, 100, 20), rectangle(100, 20, 200, 40)])
+    result = [rectangle(0, 0, 78, 20), rectangle(122, 20, 200, 40)]
+    assert not comparison.natural_separations(result)
+
+
 def test_heavy_corner_quality_does_not_regress(results):
     from sample_check import corner_metrics
 
@@ -193,3 +210,16 @@ def test_depth_threshold_before_display_rounding(depth, expected):
                [120, 200 - depth, 1], [120, 200, 1], [200, 200, 1], [200, 0, 1]]]
     notches, _ = SeamComparison(source).measure(result, quantize=False)
     assert bool(notches) == expected, notches
+
+
+@pytest.mark.parametrize("cut", [
+    [(122, 40), (122, 27), (120, 27), (120, 39), (10, 39), (0, 29)],
+    [(22, 40), (22, 27), (120, 27), (120, 25), (20, 25), (20, 39), (10, 39), (0, 29)],
+])
+def test_notch_connected_to_a_corner_cut_is_still_measured(cut):
+    from seam_notch import SeamComparison
+
+    source = [[[0, 0, 1], [1000, 0, 1], [1000, 40, 1], [0, 40, 1]]]
+    result = [[[0, 0, 1], [1000, 0, 1], [1000, 40, 1], *[[x, y, 1] for x, y in cut]]]
+    notches, _ = SeamComparison(source).measure(result)
+    assert any(depth > 12 and point[0] >= 48 for depth, point in notches), notches

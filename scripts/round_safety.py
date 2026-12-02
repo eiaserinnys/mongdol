@@ -9,7 +9,7 @@ from measure_helpers import outside_distance, self_intersects
 from merge_topology import split_at_crossing, split_overlapping
 from outline_checks import outline_failures
 from retraces import trim_retraces
-from seam_notch import NOTCH_DEPTH, glyph_seams
+from seam_notch import NOTCH_DEPTH, SeamComparison, glyph_seams
 from stroke_checks import invalid_stroke_ends, stroke_details
 from union import segments, to_path
 
@@ -37,16 +37,63 @@ def keep_sharp(rounded, records, indices):
                        enter=(row["v"], row["d1"]), exit=(row["v"], row["d2"]))
 
 
+def overlap_masters(source, *, preserve_arcs=()):
+    masters = {w: [] for w in WEIGHTS}
+    for ci, group in enumerate(zip(*(source[w] for w in WEIGHTS), strict=True)):
+        originals = {}
+        for w, contour in zip(WEIGHTS, group, strict=True):
+            normalized = []
+            for start, control, _ in segments([contour])[0]:
+                normalized.append([*start, 1])
+                if control is not None:
+                    normalized.append([*control, 0])
+            originals[w] = normalized if ci in preserve_arcs else trim_retraces(normalized)
+        parts = split_overlapping(originals) or split_at_crossing(originals) or [originals]
+        for part in parts:
+            for w in WEIGHTS:
+                masters[w].append(part[w])
+    return masters
+
+
 def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
-    return first_pass(source, merge, cfg, upem, preserve_turns, sharp_matches)
+    from functools import cache
+
+    from seam_model import SEAM_LOCATIONS, measure_at, seam_comparisons
+    from seam_repair import FULL_STAGES, repair
+
+    comparisons = {w: FillComparison(source[w], w) for w in WEIGHTS}
+    seams = {}
+    merge = cache(merge)
+    out, rows, stage, history, metadata = first_pass(
+        source, merge, cfg, upem, preserve_turns, sharp_matches, comparisons, seams)
+    if preserve_turns:
+        return out, rows, stage, history, metadata
+    seams = seam_comparisons(source, seams, comparisons)
+    findings = {loc: measure_at(seams, out, loc)[0] for loc in SEAM_LOCATIONS}
+    if stage in FULL_STAGES and not any(findings.values()):
+        return out, rows, stage, history, metadata
+    depth = max((depth for found in findings.values() for depth, _ in found), default=0)
+    best, stats = repair(source, merge, cfg, upem, sharp_matches, comparisons, out, rows, seams, stage)
+    metadata["repair"] = dict(stats, from_stage=stage, from_depth=depth)
+    if best is None:
+        return out, rows, stage, history, metadata
+    _, kind, repaired, repaired_rows, operation = best
+    for key in ("source_outline", "reduced_weights", "visible_recovery"):
+        metadata.pop(key, None)
+    metadata.update(replaced_stage=stage, repaired=operation)
+    return repaired, repaired_rows, kind, history, metadata
 
 
-def first_pass(source, merge, cfg, upem, preserve_turns, sharp_matches):
+def first_pass(source, merge, cfg, upem, preserve_turns, sharp_matches, comparisons=None, seam_comparisons=None):
     from rounding import round_glyph
 
     history = {}
-    comparisons = {w: FillComparison(source[w], w) for w in WEIGHTS}
     metadata = {"fill_witnesses": {}}
+
+    if comparisons is None:
+        comparisons = {w: FillComparison(source[w], w) for w in WEIGHTS}
+    if seam_comparisons is None:
+        seam_comparisons = {}
 
     def check(stage, operation, count):
         try:
@@ -120,31 +167,16 @@ def first_pass(source, merge, cfg, upem, preserve_turns, sharp_matches):
     overlap_cfg = dict(cfg, keep_overlaps=True)
     partitioned = None
 
-    def overlap_masters(*, trim=True):
-        masters = {w: [] for w in WEIGHTS}
-        for group in zip(*(source[w] for w in WEIGHTS)):
-            originals = {}
-            for w, contour in zip(WEIGHTS, group):
-                normalized = []
-                for start, control, _ in segments([contour])[0]:
-                    normalized.append([*start, 1])
-                    if control is not None:
-                        normalized.append([*control, 0])
-                originals[w] = trim_retraces(normalized) if trim else normalized
-            parts = split_overlapping(originals) or split_at_crossing(originals) or [originals]
-            for part in parts:
-                for w in WEIGHTS:
-                    masters[w].append(part[w])
-        return masters
-
     def round_overlaps(options):
         nonlocal partitioned
         if partitioned is None:
-            partitioned = overlap_masters()
+            partitioned = overlap_masters(source)
         return rounded(partitioned, options)
 
     def seams(outlines):
-        return glyph_seams(source, {w: outlines[w, 100] for w in WEIGHTS})
+        if not seam_comparisons:
+            seam_comparisons.update({w: SeamComparison(source[w], w, comparisons[w]) for w in WEIGHTS})
+        return glyph_seams(source, {w: outlines[w, 100] for w in WEIGHTS}, seam_comparisons)
 
     def prefer_union_corners(outlines, rows, stage):
         kept = outlines, rows, stage, history, metadata
@@ -221,7 +253,7 @@ def first_pass(source, merge, cfg, upem, preserve_turns, sharp_matches):
             if not local_failures:
                 return prefer_union_corners(local, local_rows, "reduced corners")
 
-        untrimmed = overlap_masters(trim=False)
+        untrimmed = overlap_masters(source, preserve_arcs=range(len(source[400])))
         source_options = dict(localized, corner_only=range(len(untrimmed[400])), visible_recovery=True)
         original, original_rows, original_failures = check(
             "source corners", lambda: rounded(untrimmed, source_options), len(untrimmed[400]))
