@@ -1,4 +1,3 @@
-import math
 import random
 from collections import Counter
 from contextlib import ExitStack
@@ -8,7 +7,6 @@ import pathops
 from fontTools.ttLib import TTFont
 from fontTools.varLib import interpolatable
 from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont
-from fontTools.varLib.models import normalizeLocation
 
 from apex import sharp_vertices
 from build_full import VARIABLE
@@ -17,10 +15,10 @@ from fill_shape import FILL_TOLERANCE, FillComparison
 from full_cache import glyph_categories
 from full_masters import master_path, read_glyph
 from measure_helpers import sarea, self_intersects
-from outline_checks import MASTER_LOCATIONS, MIDPOINTS
+from outline_checks import CHECK_LOCATIONS, MASTER_LOCATIONS, MASTER_NAMES, MIDPOINTS, interpolation_key
 from pipe import glyph_points
 from sample_check import corner_metrics, stroke_metrics
-from seam_notch import SeamComparison, Seams
+from seam_notch import SeamComparison, Seams, new_or_deeper
 from seam_model import MASTERS, MIDS, SEAM_LOCATIONS
 
 GEOMETRY_LOCS = tuple(dict.fromkeys([*MASTER_LOCATIONS, *MIDPOINTS]))
@@ -107,19 +105,11 @@ def inspect_outlines(dist, directory, source_path, fallback):
     return result
 
 
-def interpolation_key(name, problem):
-    return (name, problem.get("contour", problem.get("path")), problem["type"],
-            problem.get("master"), problem.get("master_1"), problem.get("master_2"))
-
-
 def interpolation_reports(directory):
     with ExitStack() as stack:
         originals = {w: stack.enter_context(TTFont(directory / f"pret-{w}.ttf")) for w in WEIGHTS}
         masters = [stack.enter_context(TTFont(master_path(directory, w, r))) for w, r in MASTER_LOCATIONS]
-        names = [f"{w}-{r}" for w, r in MASTER_LOCATIONS]
-        limits = {"wght": (45, 400, 930), "ROND": (0, 100, 100)}
-        locations = [normalizeLocation({"wght": w, "ROND": r}, limits) for w, r in MASTER_LOCATIONS]
-        args = dict(names=names, locations=locations, upem=masters[0]["head"].unitsPerEm)
+        args = dict(names=MASTER_NAMES, locations=CHECK_LOCATIONS, upem=masters[0]["head"].unitsPerEm)
         reports = list(interpolatable.test_gen([f.getGlyphSet() for f in masters], **args))
         implicated = sorted({name for name, _ in reports})
         original_keys = {interpolation_key(name, problem) for name, problem in interpolatable.test_gen(
@@ -234,21 +224,6 @@ def measure_seams(pool, originals, source_cmap, fonts, cmap, chars):
         if i % 2000 == 0 or i == len(chars):
             print(f"이음매 홈 검사 {i}/{len(chars)}", flush=True)
     return seams
-
-
-def new_or_deeper(old, new):
-    remaining = list(old)
-    worse = []
-    for depth, point in sorted(new, reverse=True):
-        candidates = [(math.dist(previous, point), i) for i, (_, previous) in enumerate(remaining)
-                      if math.dist(previous, point) <= 20]
-        if not candidates:
-            worse.append((depth, point))
-            continue
-        previous_depth, _ = remaining.pop(min(candidates)[1])
-        if depth > previous_depth + 1e-7:
-            worse.append((depth, point))
-    return worse
 
 
 def hangul_seam_reports(dist, directory, source_path, reference):

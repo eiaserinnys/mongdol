@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sys
+from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
@@ -15,13 +16,13 @@ from fill_shape import FillComparison
 from outline_checks import MASTER_LOCATIONS, MODEL, SHARP_WEIGHTS, normalized, outline_failures, outline_glyph
 from seam_notch import NOTCH_DEPTH
 
-CHARS = "꾸꾼뙸싊쫆쫈곬뷄돐췘쎏쓴셸턴꽔혤곋됪깗넏귢꽩츐"
+CHARS = "꾸꾼뙸싊쫆쫈똁편뜂쭰쮨쩵쪭곬뷄돐췘쎏쓴셸턴꽔혤곋됪깗넏귢꽩츐튒눦뤊풚휞쑐죡죤륐춝꽚뗺똖"
 LOCATIONS = ((45, 100), (400, 100), (930, 100), (200, 100), (650, 100),
              (45, 50), (200, 50), (400, 50), (650, 50), (930, 50))
 
 
 @pytest.fixture(scope="module")
-def results():
+def results(request):
     assert Path(PRET_VF).is_file()
     run = "test-zero-seams"
     directory = Path(pipe.rdir(run))
@@ -31,15 +32,27 @@ def results():
     (directory / "sel.json").write_text(json.dumps({"items": items, "skipped": []}, ensure_ascii=False))
     pipe.cmd_prep(run)
     pipe._init(run)
+
+    def with_source(record):
+        source = {w: pipe.glyph_points(font, record["gn"]) for w, font in pipe._FONTS.items()}
+        return record, source
+
     class Glyphs(dict):
         def __missing__(self, ch):
             name = cmap[ord(ch)]
-            value = (pipe._one((ch, name, "hangul")),
-                     {w: pipe.glyph_points(font, name) for w, font in pipe._FONTS.items()})
+            value = with_source(pipe._one((ch, name, "hangul")))
             self[ch] = value
             return value
 
-    return Glyphs()
+    glyphs = Glyphs()
+    selected = {case.callspec.params["ch"] for case in request.session.items
+                if case.module is request.module and hasattr(case, "callspec") and "ch" in case.callspec.params}
+    batch = [item for item in reversed(items) if item[0] in selected]
+    if len(batch) > 1:
+        with Pool(2, initializer=pipe._init, initargs=(run,)) as pool:
+            for record in pool.imap_unordered(pipe._one, batch):
+                glyphs[record["ch"]] = with_source(record)
+    return glyphs
 
 
 def instance(out, weight, rond):
@@ -47,6 +60,11 @@ def instance(out, weight, rond):
     arrays = [np.asarray(g.coordinates) for g in glyphs]
     location = {k: floatToFixedToFloat(v, 14) for k, v in normalized(weight, rond).items()}
     coords = sum(s * p for s, p in zip(MODEL.getMasterScalars(location), arrays) if s)
+    if hasattr(out, "variations"):
+        from fontTools.varLib.models import supportScalar
+
+        for variation in out.variations(0):
+            coords = coords + supportScalar(location, variation.axes) * np.asarray(variation.coordinates[:-4])
     flags = [flag & 1 for flag in glyphs[0].flags]
     result, start = [], 0
     for end in glyphs[0].endPtsOfContours:
@@ -95,9 +113,25 @@ def check_output(result, source):
         assert not measured[0], (result["ch"], weight, rond, measured[0])
 
 
-@pytest.mark.parametrize("ch", list("꾸꾼뙸싊쫆쫈"))
+@pytest.mark.parametrize("ch", list("꾸꾼뙸싊쫆쫈똁편뜂쭰쮨쩵쪭"))
 def test_strict_local_restoration(results, ch):
     check_output(*results[ch])
+
+
+@pytest.mark.parametrize("ch", list("튒눦뤊풚휞쑐죡죤륐춝꽚뗺똖"))
+def test_interpolated_joint(results, ch):
+    from fontTools.varLib import interpolatable
+    from outline_checks import CHECK_LOCATIONS, MasterOutline
+    from seam_gvar import IntermediateOutlines
+
+    result, source = results[ch]
+    check_output(result, source)
+    if ch in "튒쑐죡죤똖꽚춝":
+        assert not isinstance(result["out"], IntermediateOutlines), ch
+    masters = [{ch: MasterOutline(outline_glyph(result["out"][loc], result["stage"] == "overlap"))}
+               for loc in MASTER_LOCATIONS]
+    assert not list(interpolatable.test_gen(masters, locations=CHECK_LOCATIONS,
+                                            upem=pipe._FONTS[400]["head"].unitsPerEm))
 
 
 @pytest.mark.parametrize("ch", list("곬뷄돐췘쎏쓴셸턴꽔혤"))
@@ -223,3 +257,38 @@ def test_notch_connected_to_a_corner_cut_is_still_measured(cut):
     result = [[[0, 0, 1], [1000, 0, 1], [1000, 40, 1], *[[x, y, 1] for x, y in cut]]]
     notches, _ = SeamComparison(source).measure(result)
     assert any(depth > 12 and point[0] >= 48 for depth, point in notches), notches
+
+
+def test_serialized_intermediate_contacts_and_sharp_statics(results, tmp_path):
+    from build_full import VARIABLE, interpolate_masters
+    from full_masters import master_path, origin, set_outline
+    from full_metadata import name_variable
+    from full_overlaps import export_static
+    from seam_gvar import IntermediateOutlines, install_variations
+    from seam_verify import audit_intermediates, subset_font
+
+    glyphs = {results[ch][0]["gn"]: results[ch][0] for ch in "눦륐"}
+    corrected = {gn: record["out"] for gn, record in glyphs.items()}
+    assert all(isinstance(out, IntermediateOutlines) for out in corrected.values())
+    for loc in MASTER_LOCATIONS:
+        font = pipe._FONTS[loc[0]]
+        with subset_font(font.reader.file.name, glyphs) as master:
+            for gn, record in glyphs.items():
+                set_outline(master, gn, loc, record, origin(font, gn))
+            master.save(master_path(tmp_path, *loc))
+    with subset_font(PRET_VF, glyphs) as source, interpolate_masters(source, tmp_path) as font:
+        name_variable(font, source)
+        control = tmp_path / "nine-masters.ttf"
+        font.save(control)
+        assert install_variations(font, corrected.items()) == 2
+        path = tmp_path / VARIABLE
+        font.save(path)
+    statics = []
+    for weight in (45, 200, 400, 650, 930):
+        style = str(weight)
+        export_static(path, tmp_path, style, weight, 0)
+        statics.append((style, weight, tmp_path / f"Mongdol-R0-{style}.ttf"))
+    report = audit_intermediates(path, PRET_VF, corrected, statics, control)
+    assert not report["errors"], report
+    assert report["variable_sharp_max"] == report["static_sharp_max"] == 0
+    assert len(report["ots"]) == 6 and set(report["ots"].values()) == {0}

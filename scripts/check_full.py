@@ -10,10 +10,12 @@ from build_full import VARIABLE, elapsed, stamped_distribution_files
 from common import PRET_VF
 from full_cache import code_hash, source_workspace
 from full_contract import audit_names, inspect_files, inspect_statics, shaping_reports, source_instances
+from full_masters import read_glyph
 from full_quality import (cohorts, hangul_apex_reports, hangul_seam_reports, inspect_outlines, interpolation_reports,
                           ks_hangul, measure_shape, stage_counts)
 from full_raster import seam_sheets, sharp_raster, specimens
 from seam_zoom import seam_stubborn, seam_zoom
+from seam_verify import audit_intermediates
 
 
 def write_report(out, source, data, results, seconds):
@@ -51,6 +53,8 @@ def write_report(out, source, data, results, seconds):
     seam_values = (f"마스터 홈 {seams['count']}자 / 중간 위치 홈 {seams['intermediate_count']}자 / "
                    f"점접촉 자연 분리 {len(natural)}자")
     worse = seams.get("worse", {})
+    intermediate = results["intermediate_arcs"]
+    seam_values += f" / 글자별 중간 보정 {len(intermediate['glyphs'])}자·배포본 검증 오류 {len(intermediate['errors'])}건"
     if "worse" in seams:
         seam_values += (f" / 기준 글꼴 {seams['reference_count']}자 / 새로 생기거나 깊어진 {len(worse)}자 "
                         f"(윤곽이 다른 한글 {seams['changed']}자)")
@@ -90,7 +94,7 @@ def write_report(out, source, data, results, seconds):
         ("합친 한글 윤곽의 직각", f"KS {ks_apex}자 / 전체 {len(apex)}자({len(apex)/11172:.2%})",
          "KS 0자, 전체 ≤1%", ks_apex == 0 and len(apex) <= 111),
         ("이음매 홈", seam_values, "마스터·중간 위치 홈 0자, 새로 생기거나 깊어진 홈 0자",
-         seams["count"] == seams["intermediate_count"] == len(worse) == 0),
+         seams["count"] == seams["intermediate_count"] == len(worse) == 0 and not intermediate["errors"]),
     ]
     lines = ["| 기준 | 값 | 한도 | 판정 |", "|---|---|---|---|"]
     for i, (criterion, actual, limit, passed) in enumerate(rows, 1):
@@ -188,8 +192,12 @@ def check_distribution(dist, out, source_path, reference=None):
             seam_zoom(out / "seam-zoom.png", reference, dist / VARIABLE, recovered, before, after)
             seam_stubborn(out / "seam-stubborn.png", reference, dist / VARIABLE, recovered, before, after)
         seconds = stamp["seconds"]
+        corrected = {name: read_glyph(directory / row["path"])["out"] for name, row in glyphs.items()
+                     if row.get("intermediate_weights")}
+        middle = audit_intermediates(dist / VARIABLE, source_path, corrected,
+                                     [(style, w, dist / f"Mongdol-R0-{style}.ttf") for style, w in instances])
         elapsed(seconds, "검사", start)
-        results = dict(stages=stages, identity=identity, ots=ots, sizes=sizes, names=names, variation_tables=variation_tables,
+        results = dict(stages=stages, intermediate_arcs=middle, identity=identity, ots=ots, sizes=sizes, names=names, variation_tables=variation_tables,
                        name_errors=name_errors, shaping=shaping, sharp_raster=sharp, static_widths=static_widths,
                        static_overlap=overlaps, static_raster=static_raster, geometry=geometry,
                        interpolation=interpolation, excluded_interpolation=excluded, shape=shape,

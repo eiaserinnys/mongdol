@@ -137,9 +137,12 @@ class SeamComparison:
         self.polygon = as_polygon(path)
         self.boundary = self.polygon.boundary
         self.corners = real_corners(path)
+        self.corner_points = shapely.points([p for p, _, _ in self.corners]) if self.corners else []
         self._results = {}
         self._piece_comparisons = {}
         self._source_corner_windows = {}
+        self._exemptions = {}
+        self._ring_depths = {}
 
     @cached_property
     def boundary_index(self):
@@ -214,7 +217,25 @@ class SeamComparison:
                 yield from (window for window in self._source_corner_windows[i]
                             if any(window.distance(p) <= 1 for p in owned))
 
+    def exemption(self, indices, pieces=False):
+        key = indices, pieces
+        if key not in self._exemptions:
+            anchors = [self.corner_points[i] for i in indices]
+            windows = (self.piece_windows(anchors) if pieces else
+                       (window for window in self.corner_windows if any(window.distance(p) <= 1 for p in anchors)))
+            self._exemptions[key] = unary_union(list(windows)).buffer(.15)
+            shapely.prepare(self._exemptions[key])
+        return self._exemptions[key]
+
     def deepest(self, ring):
+        key = ring.wkb
+        if key not in self._ring_depths:
+            if len(self._ring_depths) >= 128:
+                self._ring_depths.pop(next(iter(self._ring_depths)))
+            self._ring_depths[key] = self.ring_depth(ring)
+        return self._ring_depths[key]
+
+    def ring_depth(self, ring):
         points = dense(list(ring.coords)[:-1])
         if not len(points):
             return 0.0, []
@@ -270,9 +291,6 @@ class SeamComparison:
                 continue
             if not shapely.intersects(self.possible_deep_loss, region):
                 continue
-            rings = [region.exterior, *region.interiors]
-            if not any(self.deepest(ring)[0] > NOTCH_DEPTH for ring in rings):
-                continue
             for contact, (window, rounded_ends) in separated.items():
                 if region.covers(contact):
                     for part in shapely.get_parts(region.intersection(window)):
@@ -288,14 +306,18 @@ class SeamComparison:
             for part in shapely.get_parts(region):
                 if part.is_empty or part.geom_type != "Polygon":
                     continue
-                nearby = [Point(p) for p, _, _ in self.corners
-                          if part.exterior.distance(Point(p)) <= CORNER_CLEARANCE]
+                nearby = tuple(np.flatnonzero(shapely.dwithin(self.corner_points, part.exterior, CORNER_CLEARANCE)))
                 if nearby:
-                    windows = [window for window in self.corner_windows
-                               if any(window.distance(p) <= 1 for p in nearby)]
-                    part = part.difference(unary_union(windows).buffer(0.15))
+                    exemption = self.exemption(nearby)
+                    if exemption.covers(part):
+                        continue
+                    x0, y0, x1, y1 = part.bounds
+                    local_ink = shapely.clip_by_rect(polygon, x0 - CORNER_CLEARANCE, y0 - CORNER_CLEARANCE,
+                                                     x1 + CORNER_CLEARANCE, y1 + CORNER_CLEARANCE)
+                    part = part.intersection(local_ink.convex_hull)
+                    part = part.difference(exemption)
                     if shapely.intersects(self.possible_deep_loss, part):
-                        part = part.difference(unary_union(list(self.piece_windows(nearby))).buffer(0.15))
+                        part = part.difference(self.exemption(nearby, pieces=True))
                 for loss in shapely.get_parts(part):
                     if loss.is_empty or loss.geom_type != "Polygon":
                         continue
@@ -343,3 +365,18 @@ def glyph_seams(sources, results, comparisons=None):
         notches[weight] = found
         sharp += len(corners)
     return Seams(notches, sharp)
+
+
+def new_or_deeper(old, new):
+    remaining = list(old)
+    worse = []
+    for depth, point in sorted(new, reverse=True):
+        candidates = [(math.dist(previous, point), i) for i, (_, previous) in enumerate(remaining)
+                      if math.dist(previous, point) <= 20]
+        if not candidates:
+            worse.append((depth, point))
+            continue
+        previous_depth, _ = remaining.pop(min(candidates)[1])
+        if depth > previous_depth + 1e-7:
+            worse.append((depth, point))
+    return worse

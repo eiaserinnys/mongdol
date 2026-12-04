@@ -5,7 +5,8 @@ from shapely.geometry import LineString, Point
 from apex import encoded
 from common import WEIGHTS
 from sample_check import corner_metrics
-from seam_arcs import arc_midpoint, arc_points, shrink_slots
+from seam_arcs import arc_midpoint, arc_points, extend_handles, shrink_slots
+from seam_model import instance
 from seam_notch import as_polygon, simplified
 from union import segments
 
@@ -32,8 +33,17 @@ def covered_cap_vertices(source, records, seams):
         covered, exposed = set(), set()
         for a, b in caps:
             span = LineString((a, b))
-            buried = frozenset((a, b)) in straight and span.intersection(exterior).length < span.length / 4
-            (covered if buried else exposed).update((a, b))
+            continues = False
+            if frozenset((a, b)) in straight:
+                probe = min(8.0, span.length / 2)
+                for tip, other in ((a, b), (b, a)):
+                    beyond = tuple(x + probe * (x - y) / span.length for x, y in zip(tip, other))
+                    if exterior.covers(LineString((tip, beyond))):
+                        continues = True
+                        break
+                if not exterior.covers(span.centroid) and seams[w].polygon.contains(span.centroid):
+                    continues = True
+            (covered if continues else exposed).update((a, b))
         vertices[w] = covered - exposed
     return vertices
 
@@ -61,7 +71,7 @@ def rounded_ends(records):
     return ends
 
 
-def split_cap(out, records, w, left, right):
+def split_cap(out, records, w, left, right, *, measured=False):
     path = LineString((left, right))
     length = path.length
     if length == 0:
@@ -70,7 +80,7 @@ def split_cap(out, records, w, left, right):
     contours = encoded(out[w, 100])
     pieces = []
     for vertex, incoming in ((left, False), (right, True)):
-        matches = [r for r in records if r["w"] == w and r["kind"] == "end" and r["convex"]
+        matches = [r for r in records if r["w"] == w and (measured or r["kind"] == "end") and r["convex"]
                    and r["note"] != "hidden" and "enter" in r and math.dist(vertex, r["v"]) <= .5]
         if len(matches) != 1:
             return ()
@@ -85,7 +95,7 @@ def split_cap(out, records, w, left, right):
         if not 0 < extent < length or path.distance(Point(contact)) > .75:
             return ()
         pieces.append((row, extent, contact, arc_midpoint(contour, active[0])))
-    if pieces[0][0]["ci"] == pieces[1][0]["ci"] or sum(part[1] for part in pieces) > length:
+    if (not measured and pieces[0][0]["ci"] == pieces[1][0]["ci"]) or sum(part[1] for part in pieces) > length:
         return ()
     exposed = as_polygon(simplified(contours)).boundary.buffer(.75)
     if (any(not exposed.covers(Point(mid)) for _, _, _, mid in pieces)
@@ -94,7 +104,7 @@ def split_cap(out, records, w, left, right):
     return tuple((row, extent) for row, extent, _, _ in pieces)
 
 
-def lost_ends(before, after, out=None, records=None):
+def lost_ends(before, after, out=None, records=None, *, measured=False):
     lost = []
     for w in WEIGHTS:
         for left, right in before[w]:
@@ -102,7 +112,7 @@ def lost_ends(before, after, out=None, records=None):
                    or (math.dist(left, b) <= 8 and math.dist(right, a) <= 8) for a, b in after[w]):
                 continue
             if out is not None:
-                split = split_cap(out, records, w, left, right)
+                split = split_cap(out, records, w, left, right, measured=measured)
                 if sum(extent for _, extent in split) >= .75 * math.dist(left, right):
                     continue
             lost.append(("end", w, left))
@@ -124,10 +134,22 @@ def recover_end_extent(out, records, problem, base_ends):
 
 def expand_end(out, records, w, parts, length):
     missing = .75 * length - sum(extent for _, extent in parts)
-    if missing > 0:
-        for row, extent in sorted(parts, key=lambda part: -part[1]):
-            if extent > 0 and (factor := 1 + (missing + 1) / extent) <= 1.5:
-                yield shrink_slots(out, records, {(w, row["ci"], row["k"])}, {w: factor})
+    if missing <= 0:
+        return
+    for row, extent in sorted(parts, key=lambda part: -part[1]):
+        if extent > 0 and (factor := 1 + (missing + 1) / extent) <= 1.5:
+            yield shrink_slots(out, records, {(w, row["ci"], row["k"])}, {w: factor})
+            return
+    capacity = sum(max(0, extent * (row["rt"] / row["r"] - 1))
+                   for row, extent in parts if row["r"] > 0)
+    if capacity < missing + 1:
+        return
+    share = (missing + 1) / capacity
+    for row, extent in parts:
+        if extent > 0 and 0 < row["r"] < row["rt"]:
+            factor = 1 + share * (row["rt"] / row["r"] - 1)
+            out, records = shrink_slots(out, records, {(w, row["ci"], row["k"])}, {w: factor})
+    yield out, records
 
 
 def rebalance_ends(out, records, problems, base_ends):
@@ -170,3 +192,49 @@ def shape_metrics(records):
 def rounding_regressions(before, after):
     return (bool(after[930][0]) and not before[930][0]
             or any(after[w][2] < before[w][2] for w in WEIGHTS))
+
+
+def restore_short_radii(out, records, before):
+    short = {(r["w"], r["ci"], r["k"]) for r in records if r["convex"] and r["note"] != "hidden"
+             and r["rt"] > 0 and not before[r["w"]][1] and 0 < r["r"] < .8 * r["rt"]}
+    if short:
+        for growth in (-.35, -.6):
+            yield extend_handles(out, records, short, growth, maximum_ratio=.8)
+
+
+def remote_short_regular(out, records, seam_points):
+    shapes = {w: instance(out, w, 0) for w in seam_points}
+    remote = set()
+    for row in records:
+        if row["w"] != 400 or not row["convex"] or row["note"] == "hidden" or not 0 <= row["r"] < .8 * row["rt"]:
+            continue
+        ci, (start, _) = row["ci"], row["slot"]
+        if all(math.dist(shape[ci][start][:2], p) > row["rt"] + 6
+               for w, shape in shapes.items() for p in seam_points[w]):
+            remote.add((400, ci, row["k"]))
+    return remote
+
+
+def can_rebalance(problems):
+    return 0 < len(problems) <= 4 and all(sum(p[1] == w for p in problems) <= 2 for w in WEIGHTS)
+
+
+def companion_ends(out, records, judge):
+    before = {(a["w"], tuple(a["v"]), tuple(b["v"])) for a, b in cap_pairs(
+        actual_end_records(judge.base_records, judge.covered_caps)) if a["e"] + b["e"] >= .75 * a["Lout"]}
+    for left, right in cap_pairs(records):
+        if (left["w"], tuple(left["v"]), tuple(right["v"])) not in before:
+            continue
+        missing = .75 * left["Lout"] - left["e"] - right["e"]
+        if missing <= 0:
+            continue
+        for row in sorted((left, right), key=lambda r: -r["e"]):
+            if row["e"] <= 0:
+                continue
+            weight = row["w"]
+            slot = {(weight, row["ci"], row["k"])}
+            for slack in (1, 3):
+                factor = 1 + (missing + slack) / row["e"]
+                if factor <= 2.3:
+                    for arms in ((1., factor), (factor, 1.), (factor, factor)):
+                        yield shrink_slots(out, records, slot, {weight: arms})

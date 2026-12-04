@@ -9,7 +9,7 @@ from measure_helpers import outside_distance, self_intersects
 from merge_topology import split_at_crossing, split_overlapping
 from outline_checks import outline_failures
 from retraces import trim_retraces
-from seam_notch import NOTCH_DEPTH, SeamComparison, glyph_seams
+from seam_notch import NOTCH_DEPTH, SeamComparison, glyph_seams, new_or_deeper
 from stroke_checks import invalid_stroke_ends, stroke_details
 from union import segments, to_path
 
@@ -55,10 +55,12 @@ def overlap_masters(source, *, preserve_arcs=()):
     return masters
 
 
-def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
+def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches, *, split=True):
     from functools import cache
 
     from seam_model import SEAM_LOCATIONS, measure_at, seam_comparisons
+    from seam_judge import Judge
+    from seam_midpoint import midpoint_candidate
     from seam_repair import FULL_STAGES, repair
 
     comparisons = {w: FillComparison(source[w], w) for w in WEIGHTS}
@@ -73,11 +75,13 @@ def round_with_safety(source, merge, cfg, upem, preserve_turns, sharp_matches):
     if stage in FULL_STAGES and not any(findings.values()):
         return out, rows, stage, history, metadata
     depth = max((depth for found in findings.values() for depth, _ in found), default=0)
-    best, stats = repair(source, merge, cfg, upem, sharp_matches, comparisons, out, rows, seams, stage)
+    judge = Judge(source, out, rows, upem, sharp_matches, comparisons, seams, stage)
+    best, stats = repair(judge, merge, cfg, split=split)
     metadata["repair"] = dict(stats, from_stage=stage, from_depth=depth)
-    if best is None:
+    candidate = best[1:] if best is not None else (midpoint_candidate(judge, merge, cfg) if split else None)
+    if candidate is None:
         return out, rows, stage, history, metadata
-    _, kind, repaired, repaired_rows, operation = best
+    kind, repaired, repaired_rows, operation = candidate
     for key in ("source_outline", "reduced_weights", "visible_recovery"):
         metadata.pop(key, None)
     metadata.update(replaced_stage=stage, repaired=operation)
@@ -191,7 +195,8 @@ def first_pass(source, merge, cfg, upem, preserve_turns, sharp_matches, comparis
             return kept
         after = seams(visible)
         limit = NOTCH_DEPTH if stage == "overlap" else max(NOTCH_DEPTH, before.depth)
-        if after.depth > limit or after.sharp > before.sharp:
+        if (after.depth > limit or after.sharp > before.sharp
+                or any(new_or_deeper(before.notches[w], after.notches[w]) for w in WEIGHTS)):
             return kept
         metadata.pop("source_outline", None)
         metadata.pop("reduced_weights", None)

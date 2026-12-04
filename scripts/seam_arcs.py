@@ -1,5 +1,8 @@
 import math
 
+from shapely.geometry import Point
+from shapely.ops import nearest_points
+
 from common import WEIGHTS
 from retraces import trim_retraces
 from union import deriv, ev, project, segments
@@ -53,7 +56,7 @@ def graft(out, records, base_out, base_records, witnesses, reach):
     row_sources = {(row["w"], row["ci"], tuple(row["v"])): row for row in base_records}
     grafted_rows = list(records)
     for w in sorted({hit["weight"] for hit in witnesses}):
-        points = [hit["point"] for hit in witnesses if hit["weight"] == w and hit["change"] == "removed"]
+        points = [hit["point"] for hit in witnesses if hit["weight"] == w]
         source_traces = [sharp_trace(c) for c in base_out[w, 0]]
         for ci, contour in enumerate(out[w, 0]):
             trace = sharp_trace(contour)
@@ -396,14 +399,14 @@ def subdivide_fringe(out, records, row, edge, fraction, shift):
     return adjusted, [record(actual) for actual in records]
 
 
-def extend_handles(out, records, slots, growth):
+def extend_handles(out, records, slots, growth, maximum_ratio=.45):
     changed = {}
     updated = []
     for row in records:
         w, ci, k = row["w"], row["ci"], row["k"]
         start, stop = row["slot"]
         if ((w, ci, k) not in slots or stop - start < 4 or row["rt"] <= 0
-                or not 0 < row["r"] / row["rt"] <= .45):
+                or not 0 < row["r"] / row["rt"] <= maximum_ratio):
             updated.append(row)
             continue
         update = dict(row)
@@ -425,3 +428,36 @@ def extend_handles(out, records, slots, growth):
         updated.append(update)
     return ({(w, r): [changed.get((w, r, ci), c) for ci, c in enumerate(contours)]
              for (w, r), contours in out.items()}, updated)
+
+
+def fit_added_endpoint(out, records, witnesses, seams):
+    for hit in witnesses:
+        if hit["change"] != "added":
+            continue
+        w, r, p = hit["weight"], hit["roundness"], hit["point"]
+        q = nearest_points(seams[w].boundary, Point(p))[0].coords[0]
+        for j, row in enumerate(records):
+            if row["w"] != w or "enter" not in row:
+                continue
+            ci = row["ci"]
+            start, stop = row["slot"]
+            contour = out[w, r][ci]
+            arc = contour[start:stop]
+            if len(arc) != 4 or [v[2] for v in arc] != [1, 0, 0, 1]:
+                continue
+            for index, handle, side in ((start, start + 1, "enter"), (stop - 1, stop - 2, "exit")):
+                if math.dist(contour[index][:2], p) > .5:
+                    continue
+                moved = list(contour)
+                for i in (index, handle):
+                    x, y, on = contour[i]
+                    moved[i] = [round(x + q[0] - p[0]), round(y + q[1] - p[1]), on]
+                changed = list(out[w, r])
+                changed[ci] = moved
+                rows = list(records)
+                if r == 100 and (radius := slot_radius(arc)):
+                    key = "e_in" if side == "enter" else "e_out"
+                    rows[j] = dict(row, **{side: (moved[index][:2], row[side][1]),
+                                          key: math.dist(moved[index][:2], row["v"]),
+                                          "r": row["r"] * slot_radius(moved[start:stop]) / radius})
+                yield dict(out) | {(w, r): changed}, rows

@@ -15,8 +15,10 @@ LAYOUT_TABLES = ("GSUB", "GPOS", "GDEF")
 ROUNDING_FILES = (
     "apex", "common", "compat", "fill_shape", "full_cache", "geom", "measure_helpers",
     "merge_fn", "merge_topology", "outline_checks", "pipe", "render", "retraces",
-    "round_geometry", "round_safety", "rounding", "sample_check", "seam_arcs", "seam_ends", "seam_model", "seam_notch",
-    "seam_repair", "stroke_checks", "stroke_ends", "union",
+    "round_geometry", "round_safety", "rounding", "sample_check", "seam_arcs", "seam_components",
+    "seam_contacts", "seam_ends", "seam_gvar", "seam_interpolation", "seam_join", "seam_judge", "seam_midpoint", "seam_model",
+    "seam_notch", "seam_polish", "seam_repair", "seam_sections", "seam_support", "seam_tangents",
+    "seam_verify", "stroke_checks", "stroke_ends", "union",
 )
 
 

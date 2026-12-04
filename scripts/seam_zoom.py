@@ -83,7 +83,11 @@ def seam_zoom(path, reference, variable, recovered, before, after, chosen=None):
             _, (x, point_y) = notch
         else:
             old_mask, new_mask = [np.asarray(mask, dtype=np.int16) for mask in masks]
-            row, col = np.unravel_index(np.argmax(np.abs(old_mask - new_mask)), old_mask.shape)
+            difference = np.abs(old_mask - new_mask)
+            if difference.any():
+                row, col = np.unravel_index(difference.argmax(), difference.shape)
+            else:
+                row, col = np.argwhere(new_mask > 0)[0]
             scale = units / em
             x, point_y = (col - origin[0]) * scale, (origin[1] - row) * scale
         zoom_origin = (zoom_size / 2 - x * 4, zoom_size / 2 + point_y * 4)

@@ -10,10 +10,11 @@ from fontTools.ttLib import TTFont
 
 from common import PRET_VF
 from full_cache import code_hash, prepare_source, round_simple, rounding_revision, source_items, source_workspace
-from full_masters import master_path, repair_composites, write_glyph_index, write_masters
+from full_masters import master_path, read_glyph, repair_composites, write_glyph_index, write_masters
 from full_metadata import name_variable, source_instances, transplant_layout
 from full_overlaps import export_static
 from outline_checks import MASTER_LOCATIONS
+from seam_gvar import install_variations
 
 VARIABLE = "MongdolVariable.ttf"
 ROUNDNESS = (0, 13, 25, 38, 50, 63, 75, 88, 100)
@@ -45,6 +46,26 @@ def elapsed(seconds, name, start):
     print(f"{name} {seconds[name]:.2f}s", flush=True)
 
 
+def interpolate_masters(source, directory):
+    weight = source["fvar"].axes[0]
+    design = DesignSpaceDocument()
+    for tag, name, limits in (
+        ("wght", "Weight", (weight.minValue, weight.defaultValue, weight.maxValue)),
+        ("ROND", "Roundness", (0, 100, 100)),
+    ):
+        axis = AxisDescriptor()
+        axis.tag, axis.name = tag, name
+        axis.minimum, axis.default, axis.maximum = limits
+        design.addAxis(axis)
+    for w, rond in MASTER_LOCATIONS:
+        master = SourceDescriptor()
+        master.path = str(master_path(directory, w, rond))
+        master.location = {"Weight": w, "Roundness": rond}
+        design.addSource(master)
+
+    return varLib.build(design, exclude=["STAT"], optimize=False)[0]
+
+
 def build_variable(source_path, directory):
     seconds = {}
     start = time.monotonic()
@@ -69,24 +90,12 @@ def build_variable(source_path, directory):
     elapsed(seconds, "합성", start)
 
     with TTFont(source_path) as source:
-        weight = source["fvar"].axes[0]
-        design = DesignSpaceDocument()
-        for tag, name, limits in (
-            ("wght", "Weight", (weight.minValue, weight.defaultValue, weight.maxValue)),
-            ("ROND", "Roundness", (0, 100, 100)),
-        ):
-            axis = AxisDescriptor()
-            axis.tag, axis.name = tag, name
-            axis.minimum, axis.default, axis.maximum = limits
-            design.addAxis(axis)
-        for w, rond in MASTER_LOCATIONS:
-            master = SourceDescriptor()
-            master.path = str(master_path(directory, w, rond))
-            master.location = {"Weight": w, "Roundness": rond}
-            design.addSource(master)
-
         start = time.monotonic()
-        variable, _, _ = varLib.build(design, exclude=["STAT"], optimize=False)
+        variable = interpolate_masters(source, directory)
+        glyph_index = json.loads((directory / "glyphs.json").read_text())["glyphs"]
+        count = install_variations(variable, ((name, read_glyph(paths[name])["out"])
+                                   for name, row in glyph_index.items() if row.get("intermediate_weights")))
+        print(f"중간 굵기 보정 {count}자", flush=True)
         elapsed(seconds, "varLib", start)
 
         start = time.monotonic()
@@ -107,7 +116,8 @@ def build_distribution(source_path, out):
         instances = source_instances(source)
     files = stamped_distribution_files(out, instances)
     stamp = directory / "distribution.json"
-    revision = code_hash([Path(__file__), Path(__file__).with_name("full_masters.py"),
+    revision = code_hash([Path(__file__), Path(__file__).with_name("seam_gvar.py"), Path(__file__).with_name("seam_midpoint.py"),
+                          Path(__file__).with_name("seam_verify.py"), Path(__file__).with_name("full_masters.py"),
                           Path(__file__).with_name("full_metadata.py"), Path(__file__).with_name("full_overlaps.py"),
                           Path(__file__).parents[1] / "OFL.txt"])
     revision += rounding_revision()

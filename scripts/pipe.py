@@ -252,6 +252,8 @@ def cmd_build(run):
     ds.write(f"{d}/build.designspace")
     t1 = time.time()
     vf, _, _ = varLib.build(ds)
+    from seam_gvar import install_variations
+    install_variations(vf, ((gn, rec.get("out")) for gn, rec in done.items()))
     vf["fvar"].instances = []
     vf.save(f"{d}/Test-VF.ttf")
     t2 = time.time()

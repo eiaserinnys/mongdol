@@ -1,206 +1,59 @@
 from itertools import islice, zip_longest
+from functools import cache
+from collections import defaultdict
 
 from pathops import PathOpsError
 
 from apex import encoded, measure_coverage, treatments
-from common import RONDS, WEIGHTS
-from outline_checks import MASTER_LOCATIONS, outline_failures, outline_glyph
-from round_geometry import prepare_rounding
+from common import WEIGHTS
+from outline_checks import MASTER_LOCATIONS, outline_glyph
 from round_safety import overlap_masters
-from rounding import round_glyph
-from seam_arcs import (align_arc_slots, balance_contact_ends, extend_handles, graft, group_candidates, independent_guides,
+from seam_arcs import (align_arc_slots, balance_contact_ends, extend_handles, fit_added_endpoint, graft, group_candidates, independent_guides,
                        moving_waist_candidates, overlap_fringe_candidates, restore_groups, shrink_slots)
-from seam_ends import (actual_end_records, balance_end_slots, covered_cap_vertices, end_owners, lost_ends,
-                       rebalance_ends, rounded_ends, rounding_regressions, shape_metrics)
-from seam_model import (MASTERS, MIDS, SEAM_LOCATIONS, crossing_candidates, instance, kink_slots, measure_at,
-                        nearby_rows, notch_guides, right_angles, weight_support)
+from seam_ends import (actual_end_records, balance_end_slots, companion_ends, can_rebalance, end_owners, lost_ends, remote_short_regular,
+                       rebalance_ends, restore_short_radii, rounded_ends, rounding_regressions, shape_metrics)
+from seam_components import assemble_components, finish_groups
+from seam_interpolation import repair_interpolated_contact
+from seam_contacts import complete_contacts
+from seam_support import StrokeSupports, supported_candidates
+from seam_tangents import ContactCandidates, facing_end_candidates
+from seam_sections import RootRenderer, align_duplicate_corners, half_round_candidates, roots, section_candidates, section_ends
+from seam_model import (MASTERS, MIDS, SEAM_LOCATIONS, crossing_candidates, kink_slots,
+                        notch_guides, proposals)
 
 FULL_STAGES = ("merged", "overlap")
-FACTORS = (0.9, 0.85, 0.8, 0.5, 0.0, 0.75, 0.25)
-OPEN = "open"
 LIGHT_BUDGET = 160
 FULL_BUDGET = 16
 
 
-class Judge:
-    def __init__(self, source, base_out, base_records, upem, sharp_matches, strict, seams, base_stage):
-        self.source = source
-        self.base_stage = base_stage
-        self.base_out = base_out
-        self.base_records = base_records
-        self.upem = upem
-        self.sharp_matches = sharp_matches
-        self.fill = strict
-        self.fill_cache = {}
-        self.seams = seams
-        self.base_sharp = {w: set(measure_at(seams, base_out, (w, 100))[1]) for w in WEIGHTS}
-        self.base_right = {w: len(points) for w, points in right_angles(base_out).items()}
-        self.covered_caps = covered_cap_vertices(source, base_records, seams)
-        actual = actual_end_records(base_records, self.covered_caps)
-        self.base_metrics = shape_metrics(actual)
-        self.base_ends = rounded_ends(actual)
-
-    def geometry(self, out, locations):
-        problems, depth = [], 0.0
-        for w, r in locations:
-            notches, sharp = measure_at(self.seams, out, (w, r))
-            for value, point in notches:
-                problems.append(("notch", w, point) if (w, r) in MASTERS else ("mid notch", (w, r), point))
-                depth += value
-            if (w, r) in MASTERS:
-                problems.extend(("sharp", w, p) for p in sorted(set(sharp) - self.base_sharp[w]))
-        return problems, depth
-
-    def fill_at(self, weight, contours):
-        key = weight, contours
-        if key not in self.fill_cache:
-            if len(self.fill_cache) == 32:
-                self.fill_cache.pop(next(iter(self.fill_cache)))
-            hits = []
-            self.fill[weight].deviation(contours, violations=hits)
-            self.fill_cache[key] = hits
-        return self.fill_cache[key]
-
-    def fill_problems(self, out):
-        problems, witnesses = [], []
-        for w in WEIGHTS:
-            for r in (100, 50):
-                contours = tuple(tuple((round(x), round(y), on) for x, y, on in c) for c in out[w, r])
-                hits = self.fill_at(w, contours)
-                witnesses.extend(dict(hit, weight=w, roundness=r) for hit in hits)
-                problems.extend(("fill", w, hit["point"]) for hit in hits)
-        return problems, witnesses
-
-    def right_problems(self, out):
-        return [("right angle", master, point) for w, points in right_angles(out).items()
-                if len(points) > self.base_right[w] for master in weight_support(w) for point in points]
-
-    def full(self, out, records, kind):
-        witnesses = []
-        return outline_failures(self.source, out, records, self.upem, False, self.sharp_matches,
-                                kind != "merged", self.fill, witnesses)
-
-
-def roots(source, merge, cfg, judge):
-    try:
-        masters, _ = merge()
-    except (PathOpsError, ValueError):
-        pass
-    else:
-        yield ("merged", "merged", masters["contours"], dict(cfg, visible_corners={}, shallow_caps=False, union_corners={}))
-    owners = {w: judge.fill[w].visible_corner for w in WEIGHTS}
-    trimmed = overlap_masters(source)
-    raw = overlap_masters(source, preserve_arcs=range(len(source[400])))
-    for label, masters in (("overlap", trimmed), ("overlap with original arcs", raw)):
-        if label != "overlap" and raw == trimmed:
-            continue
-        options = dict(cfg, keep_overlaps=True, shallow_caps=False, union_corners=owners)
-        yield label, "overlap", masters, options
-        if len(masters[400]) > 1:
-            yield label + " visible", "overlap", masters, dict(options, visible_corners=owners)
-
-
-def proposals(problems, out, records, edits):
-    kinds, contours = {}, set()
-    for kind, weight, where in problems:
-        if weight is None:
-            contours.update(where)
-        else:
-            kinds.setdefault(kind, {}).setdefault(tuple(where), set()).add(weight)
-    current = dict(edits)
-    seen = {edits}
-
-    def proposal(keys, value):
-        updated = dict(current)
-        updated.update(dict.fromkeys(keys, value))
-        result = tuple(sorted(((k, v) for k, v in updated.items() if v != 1.0), key=lambda item: str(item[0])))
-        if result not in seen:
-            seen.add(result)
-            return result
-        return None
-
-    def edits_for(kind, sites):
-        local = []
-        for point, weights in list(sites.items())[:3]:
-            rows = {}
-            for weight in sorted(weights):
-                if kind == "mid notch":
-                    blended = instance(out, *weight)
-                    for master in weight_support(weight[0]):
-                        rows[master] = nearby_rows(records, master, point, blended)
-                else:
-                    rows[weight] = nearby_rows(records, weight, point)
-            keys = [(w, row["ci"], row["k"]) for w, found in rows.items() for row in found[:1]]
-            if len(keys) >= 2:
-                for factor in (0.9, 0.75, 0.5, 0.0):
-                    yield keys, factor
-                yield keys, (0.6, 1.0)
-                yield keys, (1.0, 0.6)
-            for w, found in rows.items():
-                neighbors = [(w, r["ci"], r["k"]) for r in found]
-                if not neighbors:
-                    continue
-                primary = neighbors[0]
-                if found[0]["capped"]:
-                    yield [primary], OPEN
-                if kind in ("fill", "notch", "mid notch"):
-                    yield [primary], (0.6, 1.0)
-                    yield [primary], (1.0, 0.6)
-                values = {"fill": (0.0, 0.5, 0.9), "shape": (1.0, 1.1, 1.2)}.get(kind, (0.9, 0.75, 0.5, 0.0))
-                for factor in values:
-                    yield [primary], factor
-                    if len(neighbors) > 1:
-                        yield neighbors[:2], factor
-                local.extend(neighbors)
-        for key in dict.fromkeys(local):
-            for factor in FACTORS:
-                yield [key], factor
-            yield [key[:2] + (None,)], .8
-
-    def kink_edits():
-        for ci in sorted(contours)[:3]:
-            keys = [(r["w"], r["ci"], r["k"]) for r in records
-                    if r["ci"] == ci and r["w"] == 930 and r["k"] >= 0 and r["round_curve"]]
-            for factor in (0.9, 0.85, 0.8):
-                for left, right in zip(keys, keys[1:] + keys[:1]):
-                    yield [left, right], factor
-
-    edits_by_kind = [kink_edits(), *(edits_for(k, sites) for k, sites in kinds.items())]
-    for group in zip_longest(*edits_by_kind):
-        for item in group:
-            if item is not None and (result := proposal(*item)) is not None:
-                yield result
-
-
-def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FULL_BUDGET):
+def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FULL_BUDGET,
+           assembled=None, rescue=False, candidate_operation=None, fit_intermediate=False):
     stats = {"light": 0, "full": 0, "passed": 0, "errors": [], "closest": None}
     best, closest = None, None
     seen, seen_outputs, queue = set(), {}, []
-    prepared, weight_outputs, eased_slots = {}, {}, set()
+    render = RootRenderer().render
+    eased_slots = set()
+    base_problems, _ = judge.geometry(judge.base_out, SEAM_LOCATIONS)
+    mid_locations = tuple(dict.fromkeys(loc for _, loc, _ in base_problems)) if base_problems and all(
+        kind == "mid notch" and loc[0] not in WEIGHTS for kind, loc, _ in base_problems) else ()
+    permit_short = judge.base_stage not in FULL_STAGES or any(p[0] == "notch" for p in base_problems)
+    seam_points = defaultdict(set)
+    def remember_seams(problems):
+        for kind, loc, p in problems:
+            if kind in ("notch", "mid notch"):
+                seam_points[loc if kind == "notch" else loc[0]].add(tuple(p))
+
+    remember_seams(base_problems)
     stop_at = light_budget
+    contacts = ContactCandidates(judge, judge.base_stage not in FULL_STAGES)
 
     def finished():
-        return stats["light"] >= stop_at or stats["full"] >= full_budget or (best and best[0][0] == 0)
+        return stats["light"] >= stop_at or stats["full"] >= full_budget or (best and best[0][:2] == (False, 0))
 
-    def render(root, edits):
-        name, _, masters, options = root
-        if name not in prepared:
-            prepared[name] = prepare_rounding(masters, options)
-        out, records = {}, []
-        for w in WEIGHTS:
-            local = tuple((key, value) for key, value in edits if key[0] == w)
-            id_ = name, w, local
-            if id_ not in weight_outputs:
-                factors = {key: value for key, value in local if isinstance(value, (int, float))}
-                opened = {key for key, value in local if value == OPEN}
-                bias = {key: value for key, value in local if isinstance(value, tuple)}
-                basis = dict(options, corner_factors=factors, open_ends=opened, extent_bias=bias, ronds=RONDS)
-                outlines, rows, _ = round_glyph(masters, basis, prepared=prepared[name], round_weights=(w,))
-                weight_outputs[id_] = outlines, rows
-            outlines, rows = weight_outputs[id_]
-            out.update(outlines)
-            records.extend(rows)
-        return out, records
+    @cache
+    def stroke_supports():
+        root = next(r for r in roots(source, merge, cfg, judge) if r[0] == "overlap")
+        return StrokeSupports(judge, root, render, cfg)
 
     def ease_kinks(root, edits, operation, out, records):
         slots = kink_slots(out, records, root[1] != "merged", judge.upem)
@@ -214,7 +67,7 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
                 return
 
     def assess(root, edits, operation, out, records, preferred=(), *, recover_end=True, recover_radius=True,
-               ease_kink=True):
+               ease_kink=True, recover_half=True):
         nonlocal best, closest, stop_at
         if finished():
             return [], []
@@ -227,7 +80,7 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
         if (cached := seen_outputs.get(fingerprint)) is not None:
             return cached
         stats["light"] += 1
-        problems, depth = judge.geometry(out, preferred)
+        problems, depth = judge.geometry(out, preferred or mid_locations)
         witnesses = []
         if not problems:
             fill, witnesses = judge.fill_problems(out)
@@ -237,14 +90,28 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
                 mid, mid_depth = judge.geometry(out, MIDS)
                 problems += mid
                 depth += mid_depth
+        if len(problems) == 1 and witnesses and operation != "fit endpoint to source":
+            for fitted, rows in fit_added_endpoint(out, records, witnesses, judge.seams):
+                assess(root, edits, "fit endpoint to source", fitted, rows)
+        remember_seams(problems)
+        if recover_half and problems and not preferred:
+            for repaired in half_round_candidates(out, records, problems):
+                assess(root, edits, "adjust half-round seam", repaired, records, recover_half=False)
+                if finished():
+                    break
         if not problems:
             rendered, records = records, actual_end_records(measure_coverage(out, records), judge.covered_caps)
             metrics = shape_metrics(records)
-            problems = lost_ends(judge.base_ends, rounded_ends(records), out, records)
-            if recover_end and 0 < len(problems) <= 2:
+            problems = lost_ends(judge.base_ends, rounded_ends(records), out, records, measured=rescue)
+            if recover_end and can_rebalance(problems):
                 for adjusted, updated in rebalance_ends(out, records, problems, judge.base_ends):
                     assess(root, edits, f"{operation or 'root'}, recover end extent",
                            adjusted, updated, recover_end=False)
+                    if finished():
+                        break
+            if recover_end and not problems and any(metrics[w][2] < judge.base_metrics[w][2] for w in WEIGHTS):
+                for adjusted, updated in companion_ends(out, records, judge):
+                    assess(root, edits, "restore adjacent cap extent", adjusted, updated, recover_end=False)
                     if finished():
                         break
             regresses = rounding_regressions(judge.base_metrics, metrics)
@@ -265,27 +132,44 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
                                 restored, rows = shrink_slots(adjusted, updated, {slot}, {400: .65})
                                 assess(root, edits, "restore arc radius and adjust supporting master", restored, rows,
                                        recover_end=False, recover_radius=False)
+            short = bool(metrics[400][1] and not judge.base_metrics[400][1])
+            remote = remote_short_regular(out, records, seam_points) if short and permit_short else set()
+            regresses |= short and (not permit_short or bool(remote))
+            if remote and recover_radius and not problems:
+                adjusted, updated = extend_handles(out, records, remote, -.25, maximum_ratio=.8)
+                assess(root, edits, "restore regular radius outside seam", adjusted, updated, recover_radius=False)
+            if (regresses or short) and recover_radius and not problems:
+                for adjusted, updated in restore_short_radii(out, records, judge.base_metrics):
+                    assess(root, edits, "restore exposed corner radius", adjusted, updated, recover_radius=False)
+                    if finished():
+                        break
             if regresses:
                 problems.extend(("shape", row["w"], row["v"]) for row in records
                                 if row["convex"] and row["note"] != "hidden" and row["rt"] > 0
-                                and row["r"] / row["rt"] < 0.3)
+                                and (row["r"] / row["rt"] < 0.3 or (not judge.base_metrics[row["w"]][1]
+                                     and row["r"] / row["rt"] < 0.8)))
             if not problems and not regresses:
                 stats["full"] += 1
                 failures = judge.full(out, records, kind)
                 problems = [("outline " + reason, None, sorted(indices)) for reason, indices in failures.items()]
                 if not failures:
                     stats["passed"] += 1
-                    score = (sum(bool(metrics[w][1]) for w in WEIGHTS),
+                    score = (short, sum(bool(metrics[w][1]) for w in WEIGHTS),
                              sum(1 - min(metrics[w][1].values(), default=1) for w in WEIGHTS),
                              kind != "merged", len(edits) + bool(operation))
                     if best is None or score < best[0]:
                         best = (score, kind, out, records, {"root": name, "edits": edits, "operation": operation})
-                        stop_at = min(stop_at, stats["light"] + 24)
+                        if not short:
+                            retained = all(min(metrics[w][1].values(), default=1) >=
+                                           min(judge.base_metrics[w][1].values(), default=1) for w in WEIGHTS)
+                            stop_at = min(stop_at, stats["light"] + (0 if retained else 24))
                     seen_outputs[fingerprint] = [], witnesses
                     return [], witnesses
                 if ease_kink and set(failures) == {"interpolatable: kink"}:
                     ease_kinks(root, edits, operation, out, rendered)
         if problems:
+            if not preferred:
+                contacts.remember(root, edits, out, records, problems, depth)
             count = len({(kind, w, tuple(p)) for kind, w, p in problems})
             if closest is None or count < closest:
                 closest = count
@@ -309,10 +193,34 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
                 if closest_local is None or rank < closest_local[0]:
                     closest_local = rank, repaired, rows, remaining, label
 
+        for aligned, rows in align_duplicate_corners(out, records, problems):
+            assess_local(aligned, rows, "align duplicated corner across weight masters")
+            if finished() or best and not best[0][0]:
+                return
+
+        if root[0] == "first pass" and all(p[0] == "mid notch" for p in problems):
+            for repaired, rows in facing_end_candidates(out, records, problems, preserve_radius=True):
+                assess_local(repaired, rows, "retain facing stroke ends across the interpolated joint")
+                if finished() or best and not best[0][0]:
+                    return
+
         if len(problems) == 1:
             for repaired, rows in crossing_candidates(out, records, problems[0]):
                 assess_local(repaired, rows, "restore displaced crossing")
                 if finished():
+                    return
+
+        if root[0] == "first pass" and continue_once:
+            locations = tuple(dict.fromkeys((w, 100) if k == "notch" else w for k, w, _ in problems))
+            for label, candidate, rows in stroke_supports().candidates(out, records, problems):
+                if not judge.geometry(candidate, locations)[0]:
+                    assess(("stroke support", "overlap", None, {}), (), label, candidate, rows)
+                    if best and not best[0][0]:
+                        return
+        if root[0] == "first pass" and continue_once and any(k == "notch" for k, _, _ in problems):
+            for label, candidate, rows in supported_candidates(judge, stroke_supports(), problems, stroke_only=True):
+                assess(("stroke support", "overlap", None, {}), (), label, candidate, rows)
+                if finished() or best and not best[0][0]:
                     return
 
         primary, neighboring, mid_slots = set(), set(), {}
@@ -349,7 +257,7 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
             if not slots:
                 continue
             weights = sorted({w for w, _, _ in slots})
-            trials = [dict.fromkeys(weights, f) for f in (.9, .75, .55, .35)]
+            trials = [dict.fromkeys(weights, f) for f in (.9, .83, .75, .55, .35)]
             if len(weights) > 1:
                 trials.extend(dict.fromkeys(weights, .55) | {weights[-1]: f} for f in (.45, .35))
                 trials.append(dict.fromkeys(weights, .65) | {weights[-1]: .35})
@@ -382,13 +290,13 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
             if len(problems) == 1:
                 for candidate, rows in crossing_candidates(out, records, problems[0]):
                     assess(root, (), "restore displaced crossing", candidate, rows)
-                    if best or finished():
+                    if finished():
                         return
             improved = None
             for keys, group in groups:
                 for candidate, rows in group_candidates(out, records, keys, group):
                     remaining, _ = assess(root, (), "repair separate seams", candidate, rows)
-                    if best or finished():
+                    if finished():
                         return
                     if not remaining or any(kind not in ("notch", "mid notch") for kind, _, _ in remaining):
                         continue
@@ -403,6 +311,36 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
                 return
             score, out, records, problems = improved
             groups = independent_guides(notch_guides(out, records, problems))
+
+    def finish():
+        nonlocal best, stop_at
+        if fit_intermediate and mid_locations and not best:
+            best = repair_interpolated_contact(judge, cfg, merge, search, stats["errors"])
+        if best:
+            stats["closest"] = None
+        if (assembled is None and judge.base_stage in FULL_STAGES and (not best or best[0][0])
+                and base_problems and all(k in ("mid notch", "notch") for k, _, _ in base_problems)):
+            stop_at = stats["light"] + 16
+            for label, candidate, rows in section_ends(source, judge, stroke_supports().root, render):
+                assess(("sections", "overlap", None, {}), (), label, candidate, rows)
+                if best and not best[0][0]:
+                    return best, stats
+            for label, candidate, rows in supported_candidates(judge, stroke_supports(), base_problems):
+                if stats["full"] >= full_budget or finished():
+                    break
+                assess(("stroke support", "overlap", None, {}), (), label, candidate, rows)
+                if best and not best[0][0]:
+                    break
+        if best or stats["full"] >= full_budget:
+            return best, stats
+        stop_at = stats["light"] + 12
+        for args in contacts.candidates():
+            assess(*args)
+            if finished():
+                break
+        if best:
+            stats["closest"] = None
+        return best, stats
 
     def attempt(root, edits, preferred=(), *, replay=True):
         name, kind, masters, options = root
@@ -449,11 +387,38 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
             if len(stats["errors"]) < 8:
                 stats["errors"].append((name, repr(error)))
 
+    if rescue:
+        for label, kind, candidate, rows in complete_contacts(judge, merge, cfg, render, stroke_supports()):
+            assess(("local contact", kind, None, {}), (), label, candidate, rows)
+            if finished() or best and not best[0][0]:
+                break
+        return best, stats
+
+    if assembled is not None:
+        out, rows = assembled
+        root = (candidate_operation or "components", "overlap", None, {})
+        problems, _ = assess(root, (), candidate_operation or "assemble contact groups", out, rows)
+        if candidate_operation:
+            return best, stats
+        if not best:
+            for candidate, records in facing_end_candidates(out, rows, problems):
+                assess(root, (), "round facing ends at the interpolated joint", candidate, records)
+                if finished():
+                    break
+        if not best:
+            adjust_seams(root, (), None, out, rows, problems)
+        return finish()
+
+    if judge.base_stage not in FULL_STAGES:
+        for label, out, rows in section_candidates(source, roots(source, merge, cfg, judge), render):
+            assess(("sections", "overlap", None, {}), (), label, out, rows)
+            if best and not best[0][0]:
+                return best, stats
+
     if judge.base_stage in FULL_STAGES:
-        base_problems, _ = judge.geometry(judge.base_out, SEAM_LOCATIONS)
         basis = ("first pass", judge.base_stage, None, {})
         adjust_seams(basis, (), None, judge.base_out, judge.base_records, base_problems)
-        if not best and not finished():
+        if not finished() and (not best or best[0][0]):
             adjust_independent(basis, judge.base_out, judge.base_records, base_problems)
 
     for root in roots(source, merge, cfg, judge):
@@ -485,14 +450,30 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
                 if attempt_args is not None:
                     attempt(*attempt_args)
                 if finished():
-                    if best:
-                        stats["closest"] = None
-                    return best, stats
-    if best:
-        stats["closest"] = None
+                    return finish()
+    return finish()
+
+
+def repair(judge, merge, cfg, *, split=True):
+    source, base_out, base_stage = judge.source, judge.base_out, judge.base_stage
+    best, stats = search(source, merge, cfg, judge, fit_intermediate=split and base_stage in FULL_STAGES)
+    if (best is None or best[0][0]) and split and (base_stage not in FULL_STAGES or judge.geometry(base_out, MASTERS)[1] > 0):
+        assembled = assemble_components(source, cfg, judge)
+        if assembled is not None:
+            component, component_stats = search(source, merge, cfg, judge, assembled=assembled)
+            stats["components"] = component_stats
+            if component and (best is None or component[0] < best[0]):
+                best = component
+    if split and (best is None or best[0][0]):
+        rescued, stats["contacts"] = search(source, merge, cfg, judge, rescue=True)
+        if rescued and (best is None or rescued[0] < best[0]):
+            best = rescued
+    if split and (best is None or best[0][0]):
+        best = finish_groups(judge, cfg, merge, search, best, stats)
+    if split and best and best[1] == "overlap":
+        from seam_polish import polish
+
+        score, kind, out, rows, operation = best
+        out, rows = polish(judge, out, rows, kind)
+        best = score, kind, out, rows, operation
     return best, stats
-
-
-def repair(source, merge, cfg, upem, sharp_matches, strict, base_out, base_records, seams, base_stage):
-    judge = Judge(source, base_out, base_records, upem, sharp_matches, strict, seams, base_stage)
-    return search(source, merge, cfg, judge)

@@ -10,6 +10,7 @@ from common import WEIGHTS
 from fill_shape import FILL_TOLERANCE, FillComparison
 from full_cache import GlyphCache, cached_glyph, rounding_revision
 from outline_checks import MASTER_LOCATIONS
+from seam_gvar import IntermediateOutlines
 
 
 def read_glyph(path):
@@ -107,6 +108,8 @@ def write_glyph_index(directory, paths, composites, repairs):
                           partial=bool(record.get("merged_with_overlaps")),
                           replaced_stage=record.get("replaced_stage"),
                           measurement_failed="original measurement" in record.get("failures", {}))
+        if isinstance(record.get("out"), IntermediateOutlines):
+            rows[name]["intermediate_weights"] = len(record["out"].corrections)
     rows.update({name: {"stage": "composite"} for _, name, _ in composites if name not in paths})
     (directory / "glyphs.json").write_text(json.dumps({"glyphs": rows, "repairs": repairs},
                                                      ensure_ascii=False), encoding="utf-8")
