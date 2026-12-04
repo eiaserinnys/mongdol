@@ -36,7 +36,7 @@ def inscribe(controls, region, center):
         left = (controls + np.roll(controls, 1, axis=0)) / 2
         right = (controls + np.roll(controls, -1, axis=0)) / 2
         points = (1 - t) ** 2 * left + 2 * (1 - t) * t * controls + t ** 2 * right
-        outside = ~shapely.covers(region, shapely.points(points)).all(axis=0)
+        outside = ~shapely.intersects_xy(region, points[..., 0], points[..., 1]).all(axis=0)
         if not outside.any():
             return controls
         affected = outside | np.roll(outside, 1) | np.roll(outside, -1)

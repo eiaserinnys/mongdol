@@ -36,6 +36,7 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
     base_problems, _ = judge.geometry(judge.base_out, SEAM_LOCATIONS)
     mid_locations = tuple(dict.fromkeys(loc for _, loc, _ in base_problems)) if base_problems and all(
         kind == "mid notch" and loc[0] not in WEIGHTS for kind, loc, _ in base_problems) else ()
+    multiple_sites = bool(mid_locations) and sum(loc[1] == 100 for _, loc, _ in base_problems) > 1
     permit_short = judge.base_stage not in FULL_STAGES or any(p[0] == "notch" for p in base_problems)
     seam_points = defaultdict(set)
     def remember_seams(problems):
@@ -80,7 +81,7 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
         if (cached := seen_outputs.get(fingerprint)) is not None:
             return cached
         stats["light"] += 1
-        problems, depth = judge.geometry(out, preferred or mid_locations)
+        problems, depth = judge.geometry(out, preferred if multiple_sites else preferred or mid_locations)
         witnesses = []
         if not problems:
             fill, witnesses = judge.fill_problems(out)

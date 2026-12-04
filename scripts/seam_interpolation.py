@@ -168,11 +168,11 @@ def local_patches(judge, out, weight, sites, cfg, extra=(), blend_radius=0, over
             anchor = np.array(ink([source[400][index]]).representative_point().coords[0])
             covered = Polygon()
             for _, low, high, reach in reachable_regions(regions, fraction, Polygon(wanted).buffer(0)):
-                if reach.difference(covered).area < 3:
-                    continue
                 if blend_radius:
                     reach = reach.buffer(-blend_radius).buffer(blend_radius)
                 for part in polygons(reach):
+                    if part.difference(covered).area < 3:
+                        continue
                     points = boundary_controls(part)
                     patch = mapped_patch(points, mapping.project(points), low, high, guards, weights, weight, passive, core)
                     if patch is None:
