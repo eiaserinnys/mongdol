@@ -37,7 +37,7 @@ class Judge:
     def fill_at(self, weight, contours):
         key = weight, contours
         if key not in self.fill_cache:
-            if len(self.fill_cache) == 32:
+            if len(self.fill_cache) == 512:
                 self.fill_cache.pop(next(iter(self.fill_cache)))
             hits = []
             self.fill[weight].deviation(contours, violations=hits)

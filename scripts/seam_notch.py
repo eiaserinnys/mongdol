@@ -15,7 +15,7 @@ from typing import NamedTuple
 import numpy as np
 import pathops
 import shapely
-from shapely.geometry import LineString, MultiLineString, Point
+from shapely.geometry import LineString, MultiLineString, MultiPolygon, Point, Polygon
 from shapely.ops import polygonize, unary_union
 from shapely.strtree import STRtree
 
@@ -24,6 +24,7 @@ from fill_shape import FillComparison, corner_regions, path_points
 from union import ev, to_path
 
 NOTCH_DEPTH = 6
+DEPTH_SAMPLE_STEP = 2.0
 CORNER_ARM = 20.0
 CORNER_TURN = 30
 CORNER_CLEARANCE = 8
@@ -63,7 +64,7 @@ def flattened(path, steps):
     return contours
 
 
-def dense(polygon, step=2.0):
+def dense(polygon, step=DEPTH_SAMPLE_STEP):
     points = []
     for a, b in zip(polygon, polygon[1:] + polygon[:1]):
         length = math.dist(a, b)
@@ -120,7 +121,30 @@ def real_corners(path):
 
 
 def as_polygon(path, steps=POLYGON_STEPS):
-    lines = [LineString(p + [p[0]]) for p in flattened(path, steps)]
+    rings = flattened(path, steps)
+    if len(rings) == 1:
+        polygon = Polygon(rings[0])
+        if polygon.is_valid and polygon.area:
+            return shapely.orient_polygons(polygon, exterior_cw=True)
+    elif rings:
+        shells, holes = [], []
+        for ring in rings:
+            polygon = Polygon(ring)
+            (shells if polygon.exterior.is_ccw else holes).append(polygon)
+        interiors = [[] for _ in shells]
+        for hole in holes:
+            owners = [i for i, shell in enumerate(shells) if shell.covers(hole)]
+            if not owners:
+                break
+            interiors[min(owners, key=lambda i: shells[i].area)].append(hole.exterior)
+        else:
+            parts = [Polygon(shell.exterior, inner) if inner else shell
+                     for shell, inner in zip(shells, interiors)]
+            result = MultiPolygon(parts) if len(parts) != 1 else parts[0]
+            if result.is_valid and result.boundary.is_simple:
+                oriented = shapely.orient_polygons(result, exterior_cw=True)
+                return unary_union(oriented.geoms) if len(parts) > 1 else oriented
+    lines = [LineString(p + [p[0]]) for p in rings]
     linework = MultiLineString(lines)
     faces = polygonize(linework if linework.is_simple else unary_union(lines))
     return unary_union([face for face in faces if path.contains(face.representative_point().coords[0])])
@@ -242,7 +266,7 @@ class SeamComparison:
         depths, edges = self.depths(points)
         index = int(np.argmax(depths))
         depth, point = float(depths[index]), points[index]
-        if depth <= NOTCH_DEPTH:
+        if NOTCH_DEPTH - DEPTH_SAMPLE_STEP < depth <= NOTCH_DEPTH:
             starts = points
             ends = np.roll(points, -1, axis=0)
             left = depths
@@ -338,7 +362,7 @@ class SeamComparison:
         contours = tuple(tuple((coordinate(x), coordinate(y), int(on)) for x, y, on in contour)
                          for contour in result)
         if contours not in self._results:
-            if len(self._results) == 12:
+            if len(self._results) == 512:
                 self._results.pop(next(iter(self._results)))
             self._results[contours] = self._measure_outline(contours)
         return self._results[contours]

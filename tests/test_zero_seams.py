@@ -11,12 +11,12 @@ from fontTools.ttLib import TTFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import pipe
-from common import PRET_VF, WEIGHTS
+from common import PRET_VF, WEIGHTS, worker_count
 from fill_shape import FillComparison
 from outline_checks import MASTER_LOCATIONS, MODEL, SHARP_WEIGHTS, normalized, outline_failures, outline_glyph
 from seam_notch import NOTCH_DEPTH
 
-CHARS = "꾸꾼뙸싊쫆쫈똁편뜂쭰쮨쩵쪭곬뷄돐췘쎏쓴셸턴꽔혤곋됪깗넏귢꽩츐튒눦뤊풚휞쑐죡죤륐춝꽚뗺똖"
+CHARS = "꾸꾼뙸싊쫆쫈똁편뜂쭰쮨쩵쪭곬뷄돐췘쎏쓴셸턴꽔혤곋됪깗넏귢꽩츐튒눦뤊풚휞쑐죡죤륐춝꽚뗺똖괈"
 LOCATIONS = ((45, 100), (400, 100), (930, 100), (200, 100), (650, 100),
              (45, 50), (200, 50), (400, 50), (650, 50), (930, 50))
 
@@ -49,7 +49,7 @@ def results(request):
                 if case.module is request.module and hasattr(case, "callspec") and "ch" in case.callspec.params}
     batch = [item for item in reversed(items) if item[0] in selected]
     if len(batch) > 1:
-        with Pool(2, initializer=pipe._init, initargs=(run,)) as pool:
+        with Pool(min(len(batch), worker_count()), initializer=pipe._init, initargs=(run,)) as pool:
             for record in pool.imap_unordered(pipe._one, batch):
                 glyphs[record["ch"]] = with_source(record)
     return glyphs
@@ -118,7 +118,7 @@ def test_strict_local_restoration(results, ch):
     check_output(*results[ch])
 
 
-@pytest.mark.parametrize("ch", list("튒눦뤊풚휞쑐죡죤륐춝꽚뗺똖"))
+@pytest.mark.parametrize("ch", list("튒눦뤊풚휞쑐죡죤륐춝꽚뗺똖괈"))
 def test_interpolated_joint(results, ch):
     from fontTools.varLib import interpolatable
     from outline_checks import CHECK_LOCATIONS, MasterOutline

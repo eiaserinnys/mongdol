@@ -10,7 +10,7 @@ from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont
 
 from apex import sharp_vertices
 from build_full import VARIABLE
-from common import WEIGHTS
+from common import worker_count, WEIGHTS
 from fill_shape import FILL_TOLERANCE, FillComparison
 from full_cache import glyph_categories
 from full_masters import master_path, read_glyph
@@ -97,7 +97,7 @@ def inspect_outlines(dist, directory, source_path, fallback):
     jobs = [(dist, directory, source_path, fallback, w, [r for weight, r in GEOMETRY_LOCS if weight == w])
             for w in sorted({weight for weight, _ in GEOMETRY_LOCS})]
     result = {key: [] for key in ("twists", "excluded_twists", "flips", "widths", "errors")}
-    with get_context("spawn").Pool(2) as pool:
+    with get_context("spawn").Pool(worker_count()) as pool:
         for job, details in zip(jobs, pool.imap(outlines_for_weight, jobs)):
             for key, rows in details.items():
                 result[key].extend(rows)
@@ -118,6 +118,29 @@ def interpolation_reports(directory):
     for name, problem in reports:
         (excluded if interpolation_key(name, problem) in original_keys else outstanding).append((name, problem))
     return outstanding, excluded
+
+
+def measure_fill_weight(job):
+    dist, directory, weight, selected, ks_set, acceptance_names = job
+    fill_violations = []
+    max_deviation = ks_deviation = 0.0
+    with TTFont(dist / VARIABLE) as variable, TTFont(directory / f"pret-{weight}.ttf") as source:
+        comparisons = {name: FillComparison(glyph_points(source, name), weight) for name in selected}
+        for rond in (50, 100):
+            with static_instance(variable, weight, rond) as font:
+                for name, comparison in comparisons.items():
+                    try:
+                        deviation = comparison.deviation(glyph_points(font, name))[1]
+                    except (pathops.PathOpsError, ValueError) as error:
+                        fill_violations.append((name, weight, rond, str(error)))
+                        continue
+                    if name in ks_set:
+                        ks_deviation = max(ks_deviation, deviation)
+                    if name in acceptance_names:
+                        max_deviation = max(max_deviation, deviation)
+                    if deviation > FILL_TOLERANCE:
+                        fill_violations.append((name, weight, rond, deviation))
+    return fill_violations, max_deviation, ks_deviation
 
 
 def measure_shape(dist, directory, groups, glyphs):
@@ -155,23 +178,12 @@ def measure_shape(dist, directory, groups, glyphs):
     max_deviation = ks_deviation = 0.0
     ks_set = set(ks_names)
     acceptance_names = set().union(*(groups[key] for key in ("한글", "라틴 기본", "그 밖")))
-    for weight in WEIGHTS:
-        with TTFont(directory / f"pret-{weight}.ttf") as source:
-            comparisons = {name: FillComparison(glyph_points(source, name), weight) for name in selected}
-            for rond in (50, 100):
-                with static_instance(variable, weight, rond) as font:
-                    for name, comparison in comparisons.items():
-                        try:
-                            deviation = comparison.deviation(glyph_points(font, name))[1]
-                        except (pathops.PathOpsError, ValueError) as error:
-                            fill_violations.append((name, weight, rond, str(error)))
-                            continue
-                        if name in ks_set:
-                            ks_deviation = max(ks_deviation, deviation)
-                        if name in acceptance_names:
-                            max_deviation = max(max_deviation, deviation)
-                        if deviation > FILL_TOLERANCE:
-                            fill_violations.append((name, weight, rond, deviation))
+    jobs = [(dist, directory, w, sorted(selected), ks_set, acceptance_names) for w in WEIGHTS]
+    with get_context("spawn").Pool(min(worker_count(), len(jobs))) as pool:
+        for violations, deviation, ks_max in pool.imap(measure_fill_weight, jobs):
+            fill_violations.extend(violations)
+            max_deviation = max(max_deviation, deviation)
+            ks_deviation = max(ks_deviation, ks_max)
     variable.close()
     ks.update(max_deviation=ks_deviation, fill=[hit for hit in fill_violations if hit[0] in ks_set])
     return dict(**hangul, ks=ks,
@@ -179,18 +191,23 @@ def measure_shape(dist, directory, groups, glyphs):
                 reversals=reversals, unjoined=unjoined, fill=[hit for hit in fill_violations if hit[0] in acceptance_names], max_deviation=max_deviation)
 
 
+def apex_for_weight(job):
+    dist, weight, hangul = job
+    with TTFont(dist / VARIABLE) as variable, static_instance(variable, weight, 100) as font:
+        findings = {ch: hits for ch, name in hangul.items() if (hits := sharp_vertices(glyph_points(font, name)))}
+    return weight, findings
+
+
 def hangul_apex_reports(dist, source):
     cmap = source.getBestCmap()
     hangul = {chr(cp): cmap[cp] for cp in range(0xAC00, 0xD7A4)}
     reports = {}
-    with TTFont(dist / VARIABLE) as variable:
-        for w in (930, 700, 400):
-            with static_instance(variable, w, 100) as font:
-                for ch, name in hangul.items():
-                    hits = sharp_vertices(glyph_points(font, name))
-                    if hits:
-                        reports.setdefault(ch, {})[w] = hits
-            print(f"합친 한글 윤곽 검사 wght {w}", flush=True)
+    jobs = [(dist, weight, hangul) for weight in (930, 700, 400)]
+    with get_context("spawn").Pool(min(worker_count(), len(jobs))) as pool:
+        for weight, findings in pool.imap(apex_for_weight, jobs):
+            for ch, hits in findings.items():
+                reports.setdefault(ch, {})[weight] = hits
+            print(f"합친 한글 윤곽 검사 wght {weight}", flush=True)
     return reports
 
 
@@ -228,7 +245,7 @@ def measure_seams(pool, originals, source_cmap, fonts, cmap, chars):
 
 def hangul_seam_reports(dist, directory, source_path, reference):
     hangul = [chr(cp) for cp in range(0xAC00, 0xD7A4)]
-    with ExitStack() as stack, get_context("spawn").Pool(2) as pool:
+    with ExitStack() as stack, get_context("spawn").Pool(worker_count()) as pool:
         source = stack.enter_context(TTFont(source_path))
         originals = {w: stack.enter_context(TTFont(directory / f"pret-{w}.ttf")) for w in WEIGHTS}
         originals.update({w: stack.enter_context(static_instance(source, w)) for w in (200, 650)})

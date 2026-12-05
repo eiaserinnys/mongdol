@@ -27,7 +27,7 @@ FULL_BUDGET = 16
 
 
 def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FULL_BUDGET,
-           assembled=None, rescue=False, candidate_operation=None, fit_intermediate=False):
+           assembled=None, rescue=False, candidate_operation=None, fit_intermediate=False, restore_overlap=False):
     stats = {"light": 0, "full": 0, "passed": 0, "errors": [], "closest": None}
     best, closest = None, None
     seen, seen_outputs, queue = set(), {}, []
@@ -81,7 +81,7 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
         if (cached := seen_outputs.get(fingerprint)) is not None:
             return cached
         stats["light"] += 1
-        problems, depth = judge.geometry(out, preferred if multiple_sites else preferred or mid_locations)
+        problems, depth = judge.geometry(out, preferred if multiple_sites or restore_overlap else preferred or mid_locations)
         witnesses = []
         if not problems:
             fill, witnesses = judge.fill_problems(out)
@@ -388,6 +388,10 @@ def search(source, merge, cfg, judge, light_budget=LIGHT_BUDGET, full_budget=FUL
             if len(stats["errors"]) < 8:
                 stats["errors"].append((name, repr(error)))
 
+    if restore_overlap:
+        attempt(next(root for root in roots(source, merge, cfg, judge) if root[0] == "overlap"), ())
+        return best, stats
+
     if rescue:
         for label, kind, candidate, rows in complete_contacts(judge, merge, cfg, render, stroke_supports()):
             assess(("local contact", kind, None, {}), (), label, candidate, rows)
@@ -471,6 +475,10 @@ def repair(judge, merge, cfg, *, split=True):
             best = rescued
     if split and (best is None or best[0][0]):
         best = finish_groups(judge, cfg, merge, search, best, stats)
+    if split and best is None and base_stage not in FULL_STAGES:
+        issues, _ = judge.geometry(base_out, SEAM_LOCATIONS)
+        if issues and all(kind == "mid notch" for kind, _, _ in issues):
+            best, stats["restore_overlap"] = search(source, merge, cfg, judge, restore_overlap=True)
     if split and best and best[1] == "overlap":
         from seam_polish import polish
 

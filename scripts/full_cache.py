@@ -9,7 +9,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont
 
 import pipe
-from common import ROOT, WEIGHTS
+from common import worker_count, ROOT, WEIGHTS
 
 LAYOUT_TABLES = ("GSUB", "GPOS", "GDEF")
 ROUNDING_FILES = (
@@ -86,7 +86,7 @@ def cached_glyph(cache, item):
 
 
 def rounded_glyphs(source_path, directory, cache, items):
-    with get_context("spawn").Pool(2, initializer=pipe.load_rounding_fonts,
+    with get_context("spawn").Pool(worker_count(), initializer=pipe.load_rounding_fonts,
                                    initargs=(directory, source_path)) as pool:
         yield from pool.imap_unordered(partial(cached_glyph, cache), items, chunksize=1)
 

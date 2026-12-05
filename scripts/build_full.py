@@ -1,14 +1,16 @@
 import argparse
 import json
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
+from itertools import repeat
 from pathlib import Path
 
 from fontTools import varLib
 from fontTools.designspaceLib import AxisDescriptor, DesignSpaceDocument, SourceDescriptor
 from fontTools.ttLib import TTFont
 
-from common import PRET_VF
+from common import PRET_VF, worker_count
 from full_cache import code_hash, prepare_source, round_simple, rounding_revision, source_items, source_workspace
 from full_masters import master_path, read_glyph, repair_composites, write_glyph_index, write_masters
 from full_metadata import name_variable, source_instances, transplant_layout
@@ -138,19 +140,21 @@ def build_distribution(source_path, out):
 def export_distribution(build, out, instances):
     (out / VARIABLE).write_bytes(build.path.read_bytes())
 
-    start = time.monotonic()
-    for rond in ROUNDNESS:
-        for style, weight in instances:
-            export_static(build.path, out, style, weight, rond)
-    elapsed(build.seconds, "고정 굵기", start)
+    with ProcessPoolExecutor(max_workers=worker_count()) as pool:
+        start = time.monotonic()
+        tasks = [(style, weight, rond) for rond in ROUNDNESS for style, weight in instances]
+        list(pool.map(export_static, repeat(build.path), repeat(out), *zip(*tasks)))
+        elapsed(build.seconds, "고정 굵기", start)
 
-    start = time.monotonic()
-    for name in distribution_names(instances):
-        path = out / name
-        with TTFont(path, recalcTimestamp=False) as font:
-            font.flavor = "woff2"
-            font.save(path.with_suffix(".woff2"))
-    elapsed(build.seconds, "WOFF2", start)
+        start = time.monotonic()
+        list(pool.map(export_woff2, (out / name for name in distribution_names(instances))))
+        elapsed(build.seconds, "WOFF2", start)
+
+
+def export_woff2(path):
+    with TTFont(path, recalcTimestamp=False) as font:
+        font.flavor = "woff2"
+        font.save(path.with_suffix(".woff2"))
 
 
 def main():

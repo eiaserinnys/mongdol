@@ -13,7 +13,7 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
 
 import pipe
-from common import PRET_VF, RONDS, WEIGHTS
+from common import worker_count, PRET_VF, RONDS, WEIGHTS
 from measure_helpers import sarea, self_intersects
 from stroke_checks import stroke_details
 from fill_shape import FILL_TOLERANCE, FillComparison
@@ -326,7 +326,7 @@ def main():
         run = "sample"
         directory, cohorts, others = select(run)
         pipe.cmd_prep(run)
-        pipe.cmd_work(run, math.inf, 2)
+        pipe.cmd_work(run, math.inf, worker_count())
         results = pipe.cmd_build(run)
         errors = [r for r in results.values() if r["status"] not in ("ok", "empty")]
         if errors:
