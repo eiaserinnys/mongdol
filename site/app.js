@@ -132,8 +132,7 @@ shortsVideo.addEventListener('error', () => {
 });
 shortsClose.addEventListener('click', () => shortsDialog.close());
 shortsDialog.addEventListener('click', event => {
-  const bounds = shortsDialog.getBoundingClientRect();
-  if (event.target === shortsDialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) shortsDialog.close();
+  if (event.target === shortsDialog) shortsDialog.close();
 });
 shortsDialog.addEventListener('close', () => {
   shortsVideo.pause();

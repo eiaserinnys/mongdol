@@ -87,7 +87,8 @@ def scenario(probe):
         for width in (390, 1440):
             page.set_viewport_size({'width': width, 'height': 1000})
             rect = page.locator('.shorts-dialog').bounding_box()
-            assert abs(rect['x'] + rect['width'] / 2 - width / 2) <= 1
+            content = page.locator('html').bounding_box()
+            assert abs(rect['x'] + rect['width'] / 2 - content['x'] - content['width'] / 2) <= 1
             assert rect['width'] <= width and rect['height'] <= 1000
         reflect_modal_inertness(page)
         return page.locator('.shorts-dialog')
