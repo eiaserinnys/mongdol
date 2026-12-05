@@ -11,8 +11,8 @@
 }
 @media (prefers-color-scheme: dark) { :root { --bg: #0f2236; --surface: #183a58; --ink: #f4f9fd; --muted: #b0c8dc; --accent: #8fd0ff; --accent-ink: #0f2236; --line: #3a5a78; --focus: #ffd84d; --sun: #ffd84d; --sun-ink: #0f2236; --scrim: color-mix(in srgb, var(--bg) 85%, transparent); } }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-height) + var(--space-4)); scrollbar-gutter: stable; }
-html:has(.shorts-dialog[open]) { overflow: hidden; }
+html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-height) + var(--space-4)); }
+html:has(.shorts-dialog[open]) { overflow: hidden; scrollbar-gutter: stable; }
 body { margin: 0; background: var(--bg); color: var(--ink); font-family: MongdolSubset, sans-serif; font-size: var(--type-body); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
 a { color: inherit; text-decoration-thickness: var(--border-width); text-underline-offset: .2em; }
 button, input, textarea { font: inherit; }
