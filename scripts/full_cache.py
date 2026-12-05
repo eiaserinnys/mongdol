@@ -4,17 +4,21 @@ from functools import partial
 from multiprocessing import get_context
 from pathlib import Path
 
+import shapely
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import OverlapMode, instantiateVariableFont
 
 import pipe
-from common import ROOT, WEIGHTS
+from common import worker_count, ROOT, WEIGHTS
 
 LAYOUT_TABLES = ("GSUB", "GPOS", "GDEF")
 ROUNDING_FILES = (
     "apex", "common", "compat", "fill_shape", "full_cache", "geom", "measure_helpers",
     "merge_fn", "merge_topology", "outline_checks", "pipe", "render", "retraces",
-    "round_geometry", "round_safety", "rounding", "seam_notch", "stroke_checks", "stroke_ends", "union",
+    "round_geometry", "round_safety", "rounding", "sample_check", "seam_arcs", "seam_components",
+    "seam_contacts", "seam_ends", "seam_gvar", "seam_interpolation", "seam_join", "seam_judge", "seam_midpoint", "seam_model",
+    "seam_notch", "seam_polish", "seam_repair", "seam_sections", "seam_support", "seam_tangents",
+    "seam_verify", "stroke_checks", "stroke_ends", "union",
 )
 
 
@@ -26,7 +30,8 @@ def code_hash(files):
 
 
 def rounding_revision():
-    return code_hash([ROOT / "requirements.txt", *(ROOT / "scripts" / f"{name}.py" for name in ROUNDING_FILES)])
+    code = code_hash([ROOT / "requirements.txt", *(ROOT / "scripts" / f"{name}.py" for name in ROUNDING_FILES)])
+    return hashlib.sha256(f"{code}:{shapely.__version__}:{shapely.geos_version_string}".encode()).hexdigest()
 
 
 class GlyphCache:
@@ -81,7 +86,7 @@ def cached_glyph(cache, item):
 
 
 def rounded_glyphs(source_path, directory, cache, items):
-    with get_context("spawn").Pool(2, initializer=pipe.load_rounding_fonts,
+    with get_context("spawn").Pool(worker_count(), initializer=pipe.load_rounding_fonts,
                                    initargs=(directory, source_path)) as pool:
         yield from pool.imap_unordered(partial(cached_glyph, cache), items, chunksize=1)
 

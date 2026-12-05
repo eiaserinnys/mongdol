@@ -2,6 +2,7 @@ import math
 import statistics as st
 
 from geom import flatten_points, ray_exit, unit, winding
+from union import to_path
 
 MIN_THICK = True
 SQUIRCLE_SCALE = 0.761
@@ -225,6 +226,12 @@ def analyse_master(contours, cfg):
             r["t_out"] = thickness(r["sout"], polys)
         info.append(rows)
     return info, polys, cpolys
+
+
+def prepare_rounding(masters, cfg):
+    contours = {w: [explicit(c) for c in masters[w]] for w in sorted(masters)}
+    analyses = {w: analyse_master(cs, cfg) for w, cs in contours.items()}
+    return contours, analyses, {w: to_path(cs) for w, cs in contours.items()}
 
 
 def others_winding(cpolys, ci, x, y):

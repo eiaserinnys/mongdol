@@ -164,7 +164,12 @@ def audit_names(dist, source, instances):
                 errors.append((path.name, "한국어 설명"))
             if names.getDebugName(13) != OFL_TEXT or names.getDebugName(14) != OFL_URL:
                 errors.append((path.name, "OFL"))
-            if font["head"].fontRevision != 1 or font["OS/2"].achVendID == source["OS/2"].achVendID:
+            unique_names = [n.toUnicode() for n in names.names if n.nameID == 3]
+            versions = [n.toUnicode() for n in names.names if n.nameID == 5]
+            if (abs(font["head"].fontRevision - 1.001) > 1e-4
+                    or not unique_names or any(not value.startswith("1.001;MGDL;") for value in unique_names)
+                    or not versions or any(value != "Version 1.001" for value in versions)
+                    or font["OS/2"].achVendID == source["OS/2"].achVendID):
                 errors.append((path.name, "버전 및 공급자"))
             readable = {i: names.getDebugName(i) for i in (*id_list, 0, 10)}
             all_names[path.name] = readable

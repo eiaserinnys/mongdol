@@ -44,12 +44,13 @@ def overlay(before, after):
                                      255 - gray - old_only), axis=2).astype(np.uint8))
 
 
-def seam_zoom(path, reference, variable, recovered, before, after):
-    chosen = zoom_characters(recovered, before, after)
+def seam_zoom(path, reference, variable, recovered, before, after, chosen=None):
+    if chosen is None:
+        chosen = zoom_characters(recovered, before, after)
     em, full_width, full_height, zoom_size = 480, 530, 560, 960
     pad, top, row_height = 20, 72, 1050
     columns = [pad, pad + 540, pad + 1080, pad + 1620, pad + 2590]
-    image = Image.new("RGB", (columns[-1] + zoom_size + pad, top + row_height * len(chosen)), "white")
+    image = Image.new("RGB", (columns[-1] + zoom_size + pad, top + row_height * len(chosen) + pad), "white")
     draw = ImageDraw.Draw(image)
     title, heading, labels = (sample_font(PRET_VF, size) for size in (30, 25, 20))
     draw.text((pad, 15), "이음매 비교 · ROND 100 · 빨강: 기준만 / 파랑: 새 글꼴만 / 회색: 공통", font=title, fill="black")
@@ -65,7 +66,7 @@ def seam_zoom(path, reference, variable, recovered, before, after):
         weight = max(old.notches, key=lambda w: max((depth for depth, _ in old.notches[w]), default=0)) if old.depth else 930
         notch = max(old.notches[weight], default=None, key=lambda item: item[0])
         draw.line((pad, y, image.width - pad, y), fill=(170, 170, 170))
-        draw.text((pad, y + 6), f"{ch}   {recovered[ch]}   홈 {old.depth:g} → {new.depth:g}   wght {weight}",
+        draw.text((pad, y + 6), f"{ch}   {recovered.get(ch, '')}   홈 {old.depth:.1f} → {new.depth:.1f}   wght {weight}",
                   font=heading, fill="black")
         for x, label in zip(columns, ("기준 전체", "새 전체", "차이 겹침", "기준 홈 확대", "새 홈 확대")):
             draw.text((x, y + 39), label, font=labels, fill=(80, 80, 80))
@@ -80,14 +81,27 @@ def seam_zoom(path, reference, variable, recovered, before, after):
         image.paste(overlay(*masks), (columns[2], y + 70))
         if notch:
             _, (x, point_y) = notch
-            origin = (zoom_size / 2 - x * 4, zoom_size / 2 + point_y * 4)
-            for col, side in zip(columns[3:], ("기준", "새")):
-                mask = glyph_mask(zoom_fonts[weight, side], ch, (zoom_size, zoom_size), origin)
-                gray = Image.eval(mask, lambda p: 255 - p)
-                image.paste(Image.merge("RGB", (gray, gray, gray)), (col, y + 70))
+        else:
+            old_mask, new_mask = [np.asarray(mask, dtype=np.int16) for mask in masks]
+            difference = np.abs(old_mask - new_mask)
+            if difference.any():
+                row, col = np.unravel_index(difference.argmax(), difference.shape)
+            else:
+                row, col = np.argwhere(new_mask > 0)[0]
+            scale = units / em
+            x, point_y = (col - origin[0]) * scale, (origin[1] - row) * scale
+        zoom_origin = (zoom_size / 2 - x * 4, zoom_size / 2 + point_y * 4)
+        for col, side in zip(columns[3:], ("기준", "새")):
+            mask = glyph_mask(zoom_fonts[weight, side], ch, (zoom_size, zoom_size), zoom_origin)
+            gray = Image.eval(mask, lambda p: 255 - p)
+            image.paste(Image.merge("RGB", (gray, gray, gray)), (col, y + 70))
+        if notch:
             cx, cy = columns[3] + zoom_size // 2, y + 70 + zoom_size // 2
             radius = max(40, round(notch[0] * 4))
             draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), outline=(220, 0, 0), width=4)
-        else:
-            draw.text((columns[3], y + 85), "기준 홈 없음", font=heading, fill=(80, 80, 80))
     image.save(path)
+
+
+def seam_stubborn(path, reference, variable, recovered, before, after):
+    chosen = list("꾸꾼뙸싊쫆쫈곬뷄돐췘쎏쓴셸턴꽔혤츐")
+    seam_zoom(path, reference, variable, recovered, before, after, chosen)

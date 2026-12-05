@@ -56,7 +56,7 @@ def convex_hull(points):
     return half(ordered) + half(reversed(ordered))
 
 
-def corner_regions(contours, info, weight):
+def corner_regions(contours, info, weight, *, ends_only=False, corner_ratio=None):
     regions = []
     for rows, contour in zip(info, contours):
         c = Contour(contour)
@@ -84,7 +84,8 @@ def corner_regions(contours, info, weight):
 
         def extent(key):
             row = source_rows[key]
-            ratio = ALLO_END_RATIO if key in end_members else ALLO_CORNER_RATIO[weight]
+            ratio = ALLO_END_RATIO if key in end_members else (
+                ALLO_CORNER_RATIO[weight] if corner_ratio is None else corner_ratio)
             return 1.2 * row["t"] * max(1, ratio * math.tan(math.radians(min(row["ang"], 170)) / 2))
 
         def add_region(points):
@@ -108,7 +109,7 @@ def corner_regions(contours, info, weight):
                 end = side_window(segs, k, False, edge_lengths[k])
                 after_end = side_window(segs, other, False, length)
                 add_region(before[::-1] + end[1:] + after_end[1:])
-            elif key not in end_members:
+            elif not ends_only and key not in end_members:
                 before = side_window(segs, k, True, extent(key))
                 after = side_window(segs, k, False, extent(key))
                 add_region(before[::-1] + after[1:])

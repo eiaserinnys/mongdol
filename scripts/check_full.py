@@ -10,10 +10,12 @@ from build_full import VARIABLE, elapsed, stamped_distribution_files
 from common import PRET_VF
 from full_cache import code_hash, source_workspace
 from full_contract import audit_names, inspect_files, inspect_statics, shaping_reports, source_instances
+from full_masters import read_glyph
 from full_quality import (cohorts, hangul_apex_reports, hangul_seam_reports, inspect_outlines, interpolation_reports,
                           ks_hangul, measure_shape, stage_counts)
 from full_raster import seam_sheets, sharp_raster, specimens
-from seam_zoom import seam_zoom
+from seam_zoom import seam_stubborn, seam_zoom
+from seam_verify import audit_intermediates
 
 
 def write_report(out, source, data, results, seconds):
@@ -43,14 +45,18 @@ def write_report(out, source, data, results, seconds):
     total_composites = sum(source["glyf"][name].isComposite() for name in source.getGlyphOrder())
     apex = results["apex"]
     ks_apex = len(set(ks_hangul()).intersection(apex))
-    smaller = sum(stages["한글"][stage] for stage in ("reduced", "corners", "reduced corners"))
+    smaller = sum(stages["한글"][stage] for stage in ("reduced", "corners", "reduced corners", "original"))
     recovered = results["recovered"]
     recovered_stages = " · ".join(f"{stage} {count}" for stage, count in sorted(Counter(recovered.values()).items()))
     seams = results["seams"]
-    seam_values = f"홈 있는 한글 {seams['count']}자"
+    natural = seams["natural_separations"]
+    seam_values = (f"마스터 홈 {seams['count']}자 / 중간 위치 홈 {seams['intermediate_count']}자 / "
+                   f"점접촉 자연 분리 {len(natural)}자")
     worse = seams.get("worse", {})
+    intermediate = results["intermediate_arcs"]
+    seam_values += f" / 글자별 중간 보정 {len(intermediate['glyphs'])}자·배포본 검증 오류 {len(intermediate['errors'])}건"
     if "worse" in seams:
-        seam_values += (f" / 기준 글꼴 {seams['reference_count']}자 / 새로 생기거나 6단위 넘게 깊어진 {len(worse)}자 "
+        seam_values += (f" / 기준 글꼴 {seams['reference_count']}자 / 새로 생기거나 깊어진 {len(worse)}자 "
                         f"(윤곽이 다른 한글 {seams['changed']}자)")
     rows = [
         ("글리프·cmap·advance", f"{size:,}자 / cmap {len(source.getBestCmap()):,} / 구성 차이 {len(results['identity'])} / "
@@ -60,9 +66,9 @@ def write_report(out, source, data, results, seconds):
          f"KS {ks_original}자 / 원본 모양 한글 {fallback or '없음'} / 반지름 축소 {reduced}자({reduced/size:.2%}) / 측정 실패 {failures} / 합성 {total_composites:,}자 검사, "
          f"독립 윤곽 {len(data['repairs'])}자 / 한글 덜 깎인 글자 {smaller}자 / "
          f"합집합 모서리 채택 한글 {len(recovered)}자({recovered_stages or '없음'})",
-         "전체 ≤1%, KS 0자, 한글 ≤5자, 축소 ≤3%, 예외 0, 한글 덜 깎인 글자 ≤230자",
+         "전체 ≤1%, KS 0자, 한글 ≤5자, 축소 ≤3%, 예외 0, 한글 덜 깎인 글자 0자",
          len(glyphs) == size and original/size <= .01 and korean_original <= 5 and ks_original == 0 and reduced/size <= .03 and not failures
-         and smaller <= 230),
+         and smaller == 0),
         ("꼬임·방향", f"꼬임 {len(geometry['twists'])} / 방향 {len(geometry['flips'])} / "
          f"원본 동일 꼬임 제외 {len(geometry['excluded_twists'])} / 측정 오류 {len(geometry['errors'])}", "0·0·0",
          not (geometry["twists"] or geometry["flips"] or geometry["errors"])),
@@ -87,8 +93,8 @@ def write_report(out, source, data, results, seconds):
          f"{sum(seconds.values()):,.2f}초", "한도 없음", True),
         ("합친 한글 윤곽의 직각", f"KS {ks_apex}자 / 전체 {len(apex)}자({len(apex)/11172:.2%})",
          "KS 0자, 전체 ≤1%", ks_apex == 0 and len(apex) <= 111),
-        ("이음매 홈", seam_values, "홈 있는 한글 ≤300자, 새로 생기거나 깊어진 ≤5자",
-         seams["count"] <= 300 and len(worse) <= 5),
+        ("이음매 홈", seam_values, "마스터·중간 위치 홈 0자, 새로 생기거나 깊어진 홈 0자",
+         seams["count"] == seams["intermediate_count"] == len(worse) == 0 and not intermediate["errors"]),
     ]
     lines = ["| 기준 | 값 | 한도 | 판정 |", "|---|---|---|---|"]
     for i, (criterion, actual, limit, passed) in enumerate(rows, 1):
@@ -117,11 +123,16 @@ def write_report(out, source, data, results, seconds):
     if worse:
         lines.extend(["", "## 홈이 새로 생기거나 깊어진 한글", ""])
         for ch, row in worse.items():
-            findings = " · ".join(f"wght {weight} {depth} {point}"
-                                  for weight, notches in row["notches"].items() for depth, point in notches)
+            findings = " · ".join(f"wght/ROND {location} {depth:.1f} {point}"
+                                  for location, notches in row["locations"].items() for depth, point in notches)
             line = f"- {ch} {row['before']} → {row['after']}: {findings}"
             print(line, flush=True)
             lines.append(line)
+    if natural:
+        lines.extend(["", "## 점접촉한 획 끝의 자연 분리", ""])
+        for ch, findings in natural.items():
+            lines.append(f"- {ch} " + " · ".join(f"{loc} {depth:.1f}" for loc, hits in findings.items()
+                                                   for depth, _ in hits))
     lines.extend(["", "## 처리 시간", "", *[f"- {name} {value:,.2f}초" for name, value in seconds.items()],
                   "", "## 파일 크기", "", *[f"- {name} {value:,}바이트" for name, value in results["sizes"].items()],
                   "", "## 원본과 같은 보고", "",
@@ -175,13 +186,18 @@ def check_distribution(dist, out, source_path, reference=None):
         apex = hangul_apex_reports(dist, source)
         recovered = {chr(cp): glyphs[name]["replaced_stage"] for cp, name in sorted(cmap.items())
                      if 0xAC00 <= cp <= 0xD7A3 and glyphs[name].get("replaced_stage")}
-        seams, before, after = hangul_seam_reports(dist, directory, reference)
+        seams, before, after = hangul_seam_reports(dist, directory, source_path, reference)
         if reference:
             seam_sheets(dist, out, reference, recovered, seams["worse"])
             seam_zoom(out / "seam-zoom.png", reference, dist / VARIABLE, recovered, before, after)
+            seam_stubborn(out / "seam-stubborn.png", reference, dist / VARIABLE, recovered, before, after)
         seconds = stamp["seconds"]
+        corrected = {name: read_glyph(directory / row["path"])["out"] for name, row in glyphs.items()
+                     if row.get("intermediate_weights")}
+        middle = audit_intermediates(dist / VARIABLE, source_path, corrected,
+                                     [(style, w, dist / f"Mongdol-R0-{style}.ttf") for style, w in instances])
         elapsed(seconds, "검사", start)
-        results = dict(stages=stages, identity=identity, ots=ots, sizes=sizes, names=names, variation_tables=variation_tables,
+        results = dict(stages=stages, intermediate_arcs=middle, identity=identity, ots=ots, sizes=sizes, names=names, variation_tables=variation_tables,
                        name_errors=name_errors, shaping=shaping, sharp_raster=sharp, static_widths=static_widths,
                        static_overlap=overlaps, static_raster=static_raster, geometry=geometry,
                        interpolation=interpolation, excluded_interpolation=excluded, shape=shape,

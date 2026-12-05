@@ -12,11 +12,16 @@ from fontTools.varLib.models import VariationModel, normalizeLocation
 from common import AXIS_LIMITS, RONDS, WEIGHTS
 from fill_shape import FILL_TOLERANCE
 from measure_helpers import outside_distance, sarea, self_intersects
+from seam_gvar import IntermediateOutlines
 from stroke_checks import invalid_stroke_ends, stroke_details
 
 MIDPOINTS = ((200, 100), (650, 100), (400, 50), (650, 50), (200, 50), (930, 75), (45, 25))
 MASTER_LOCATIONS = [(w, r) for w in WEIGHTS for r in RONDS]
 SHARP_WEIGHTS = sorted(set(WEIGHTS) | {w for w, _ in MIDPOINTS})
+
+MASTER_NAMES = [f"{w}-{r}" for w, r in MASTER_LOCATIONS]
+CHECK_LOCATIONS = [normalizeLocation({"wght": w, "ROND": r}, AXIS_LIMITS | {"ROND": (0, 100, 100)})
+                   for w, r in MASTER_LOCATIONS]
 
 
 def normalized(weight, rond):
@@ -53,6 +58,10 @@ def report_key(name, problem):
     return name, problem.get("contour", problem.get("path")), problem["type"]
 
 
+def interpolation_key(name, problem):
+    return (*report_key(name, problem), problem.get("master"), problem.get("master_1"), problem.get("master_2"))
+
+
 def interpolation_reports(directory, prefix):
     with ExitStack() as stack:
         fonts = [stack.enter_context(TTFont(directory / f"pret-{w}.ttf")) for w in WEIGHTS] if prefix == "pret" else [
@@ -81,14 +90,15 @@ def outline_failures(source, rounded, records, upem, preserve_turns, sharp_match
     if not sharp_matches(sharp_masters):
         fail("sharp raster", indices)
     glyphset = [{"sample": MasterOutline(g)} for g in glyphs]
-    problems = list(interpolatable.test_gen(glyphset, upem=upem))
+    options = dict(names=MASTER_NAMES, locations=CHECK_LOCATIONS, upem=upem)
+    problems = list(interpolatable.test_gen(glyphset, **options))
     original_problems = set()
     if problems:
-        originals = [{"sample": MasterOutline(outline_glyph(source[w]))} for w in WEIGHTS]
-        original_problems = {report_key(name, problem)
-                             for name, problem in interpolatable.test_gen(originals, upem=upem)}
+        originals = [{"sample": MasterOutline(outline_glyph(source[w]))} for w, _ in MASTER_LOCATIONS]
+        original_problems = {interpolation_key(name, problem)
+                             for name, problem in interpolatable.test_gen(originals, **options)}
     for name, problem in problems:
-        if report_key(name, problem) in original_problems:
+        if interpolation_key(name, problem) in original_problems:
             continue
         index = problem.get("contour", problem.get("path"))
         fail("interpolatable: " + problem["type"], indices if index is None else {index})
@@ -98,6 +108,8 @@ def outline_failures(source, rounded, records, upem, preserve_turns, sharp_match
     checked = dict(zip(MASTER_LOCATIONS, master_points))
     for loc, scalars in SCALARS.items():
         checked[loc] = sum(s * p for s, p in zip(scalars, master_points) if s)
+        if isinstance(rounded, IntermediateOutlines):
+            checked[loc] = checked[loc] + rounded.displacement(*loc)
 
     outlines = {}
     for loc, coords in checked.items():
