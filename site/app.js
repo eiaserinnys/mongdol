@@ -108,3 +108,34 @@ copyButton.addEventListener('click', async () => {
     copyError.hidden = true;
   }, 2500);
 });
+
+const shorts = document.querySelector('.shorts');
+const shortsDialog = document.querySelector('.shorts-dialog');
+const shortsVideo = shortsDialog.querySelector('video');
+const shortsClose = shortsDialog.querySelector('.shorts-close');
+const shortsError = shortsDialog.querySelector('.shorts-error');
+
+shorts.addEventListener('click', event => {
+  event.preventDefault();
+  if (shortsVideo.error) shortsVideo.load();
+  shortsVideo.hidden = false;
+  shortsError.hidden = true;
+  shortsVideo.currentTime = 0;
+  shortsVideo.muted = false;
+  shortsDialog.showModal();
+  shortsClose.focus();
+  shortsVideo.play().catch(() => {});
+});
+shortsVideo.addEventListener('error', () => {
+  shortsVideo.hidden = true;
+  shortsError.hidden = false;
+});
+shortsClose.addEventListener('click', () => shortsDialog.close());
+shortsDialog.addEventListener('click', event => {
+  const bounds = shortsDialog.getBoundingClientRect();
+  if (event.target === shortsDialog && (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom)) shortsDialog.close();
+});
+shortsDialog.addEventListener('close', () => {
+  shortsVideo.pause();
+  shorts.focus();
+});

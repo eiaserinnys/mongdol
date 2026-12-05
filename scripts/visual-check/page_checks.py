@@ -25,13 +25,55 @@ def run(browser, url, site):
         assert lines == list(INTRO), lines
         assert page.locator('.hero-copy p a').get_attribute('href') == PRETENDARD
         order = page.evaluate('''() => [...document.querySelector('.hero').children].map(el => el.className)''')
-        assert order == ['banner', 'hero-copy', 'actions'], order
+        assert order == ['banner', 'hero-copy', 'actions', 'shorts'], order
         bottom = page.locator('.hero .actions').evaluate('el => el.getBoundingClientRect().bottom')
         assert bottom <= 900, f'받기 단추 아래 끝 {bottom:.0f}px'
         assert page.locator('.hero .actions a').all_inner_texts() == ['전체 받기 ↓', 'GitHub ↗']
         assert 'font-pending' not in (page.locator('html').get_attribute('class') or ''), 'font-pending 남음'
         page.wait_for_timeout(600)
         assert page.locator('#roundness').input_value() == '100', '첫 진입 움직임이 남음'
+        page.close()
+
+    def shorts_layout():
+        for width in (1440, 390):
+            page = new_page(browser, viewport={'width': width, 'height': 900})
+            page.goto(url, wait_until='networkidle')
+            card = page.locator('a.shorts').bounding_box()
+            assert card, '숏츠 카드 없음'
+            actions = page.locator('.actions').bounding_box()
+            if width == 1440:
+                title = page.locator('.hero-copy h1').bounding_box()
+                copy = page.locator('.hero-copy').bounding_box()
+                header = page.locator('.header').bounding_box()
+                assert abs(card['y'] - title['y']) <= 1, (card, title)
+                assert abs(card['x'] + card['width'] - header['x'] - header['width']) <= 1, (card, header)
+                assert card['y'] + card['height'] <= 900, card
+                assert abs(actions['y'] - (copy['y'] + copy['height']) - 32) <= 1, (copy, actions)
+            else:
+                assert card['y'] >= actions['y'] + actions['height'], (card, actions)
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), '가로 넘침'
+            page.close()
+
+    def shorts_interaction():
+        page = new_page(browser, viewport={'width': 1440, 'height': 900})
+        page.goto(url, wait_until='networkidle')
+        card = page.locator('a.shorts')
+        assert card.count() == 1, '숏츠 카드 없음'
+        dialog = page.locator('dialog.shorts-dialog')
+        close = dialog.get_by_role('button', name='닫기')
+        card.click()
+        assert dialog.evaluate('el => el.open'), '대화상자가 열리지 않음'
+        page.wait_for_function("!document.querySelector('dialog.shorts-dialog video').paused")
+        assert close.evaluate('el => document.activeElement === el'), '닫기 단추에 초점 없음'
+        page.keyboard.press('Escape')
+        page.wait_for_function("!document.querySelector('dialog.shorts-dialog').open && document.querySelector('dialog.shorts-dialog video').paused")
+        assert card.evaluate('el => document.activeElement === el'), '카드로 초점이 돌아오지 않음'
+        card.click()
+        page.mouse.click(2, 2)
+        assert not dialog.evaluate('el => el.open'), '바탕막으로 닫히지 않음'
+        card.click()
+        close.click()
+        assert not dialog.evaluate('el => el.open'), '닫기 단추로 닫히지 않음'
         page.close()
 
     def header_line():
@@ -165,7 +207,7 @@ def run(browser, url, site):
             context.close()
 
     for name, operation in (
-        ('첫 화면', first_screen), ('머리 한 줄', header_line), ('9×9 표', matrix), ('직접 살펴보기 슬라이더', try_section),
+        ('첫 화면', first_screen), ('숏츠 배치', shorts_layout), ('숏츠 조작', shorts_interaction), ('머리 한 줄', header_line), ('9×9 표', matrix), ('직접 살펴보기 슬라이더', try_section),
         ('조각에 없는 글자', full_font_on_new_letter), ('200자', long_text), ('스크립트 없는 화면', no_script),
     ):
         checks.run(name, operation)
