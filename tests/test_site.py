@@ -64,11 +64,17 @@ class Page(HTMLParser):
         self.picture = []
         self.cells = []
         self.meta = {}
+        self.head_scripts = []
         self.ignored = 0
+        self.in_head = False
         self.in_picture = False
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == 'head':
+            self.in_head = True
+        if tag == 'script' and self.in_head:
+            self.head_scripts.append(attrs)
         if tag in ('script', 'style'):
             self.ignored += 1
         for name in ('placeholder', 'aria-label', 'alt'):
@@ -93,6 +99,8 @@ class Page(HTMLParser):
             self.cells.append((weight and int(weight[1]), roundness and int(roundness[1])))
 
     def handle_endtag(self, tag):
+        if tag == 'head':
+            self.in_head = False
         if tag in ('script', 'style'):
             self.ignored -= 1
         if tag == 'picture':
@@ -117,6 +125,17 @@ def built(tmp_path_factory):
     page = Page()
     page.feed((out / 'index.html').read_text(encoding='utf-8'))
     return out, page
+
+
+def test_umami_script_in_built_head(built):
+    _, page = built
+    scripts = [script for script in page.head_scripts
+               if script.get('src', '').startswith('https://') and script['src'].endswith('/script.js')]
+    assert len(scripts) == 1
+    script = scripts[0]
+    assert 'defer' in script
+    assert re.fullmatch(r'[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}', script.get('data-website-id', ''))
+    assert script.get('data-domains') == (ROOT / 'site/CNAME').read_text(encoding='utf-8').strip()
 
 
 def test_page_characters_and_variable_axes(built):
