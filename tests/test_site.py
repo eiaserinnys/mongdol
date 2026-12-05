@@ -68,9 +68,18 @@ class Page(HTMLParser):
         self.ignored = 0
         self.in_head = False
         self.in_picture = False
+        self.in_shorts = False
+        self.shorts_poster = None
+        self.shorts_video = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == 'a' and 'shorts' in (attrs.get('class') or '').split():
+            self.in_shorts = True
+        if tag == 'img' and self.in_shorts:
+            self.shorts_poster = attrs.get('src')
+        if tag == 'video':
+            self.shorts_video = attrs
         if tag == 'head':
             self.in_head = True
         if tag == 'script' and self.in_head:
@@ -99,6 +108,8 @@ class Page(HTMLParser):
             self.cells.append((weight and int(weight[1]), roundness and int(roundness[1])))
 
     def handle_endtag(self, tag):
+        if tag == 'a' and self.in_shorts:
+            self.in_shorts = False
         if tag == 'head':
             self.in_head = False
         if tag in ('script', 'style'):
@@ -136,6 +147,17 @@ def test_umami_script_in_built_head(built):
     assert 'defer' in script
     assert re.fullmatch(r'[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}', script.get('data-website-id', ''))
     assert script.get('data-domains') == (ROOT / 'site/CNAME').read_text(encoding='utf-8').strip()
+
+
+def test_shorts_assets_in_built_site(built):
+    out, page = built
+    assert page.shorts_poster, '숏츠 카드 포스터 없음'
+    assert page.shorts_video, '숏츠 영상 없음'
+    assert page.shorts_video['poster'] == page.shorts_poster
+    poster = out / page.shorts_poster
+    video = out / page.shorts_video['src']
+    assert poster.is_file() and video.is_file()
+    assert video.stat().st_size <= 8_000_000
 
 
 def test_page_characters_and_variable_axes(built):
